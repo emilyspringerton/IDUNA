@@ -23,7 +23,8 @@
         "intelligence.read",
         "tyler.write",
         "promptoverse.write",
-        "kanban.access"
+        "kanban.access",
+        "logs.read"
       ]
     },
     {
