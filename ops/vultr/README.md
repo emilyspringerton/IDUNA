@@ -61,6 +61,12 @@ Only after that does it run `iduna-up`.
   ```
   Its secret is shown once, so redirect it straight into a mode-600 file and never into a terminal or log. It signs in at
   `https://iam.<zone>/admin/login`. M2M agents (EMILY-PRIME, …) still have to be created from `/admin/agents`.
+- **Minting an M2M agent's credential without a browser** (done for `D2-RL`, 2026-11-29). A new agent in `config/agents.json` +
+  its migration exists after a deploy, but has no credential and none of its `agents.json` grants, because bootstrap never runs here.
+  Sign in as HOUSE (`POST /admin/login`, form `agent_name`/`agent_secret`, keep the cookie), then
+  `POST /admin/agents/<id>/permissions` (`permission_name=...&verb=grant`) for each grant and `POST /admin/agents/<id>/secret`. The
+  response's `<pre>` holds the new value exactly once: pipe it into a mode-600 file. The full script is in
+  `DEADWEIGHT_2/training/README.md` ("The D2-RL agent").
 - **`console.okemily.com` isn't served** (not asked for), and **neither is anything that depended on in-cluster
   services:** gfd-core, deadweight, the REDGARDEN pools, dw2_server.
 
