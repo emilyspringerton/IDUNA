@@ -48,8 +48,8 @@ func newEngine(t *testing.T) *Engine {
 
 func TestEngineModuleHygiene(t *testing.T) {
 	e := newEngine(t)
-	if e.Version() != 1 {
-		t.Fatalf("sim version %d, want 1", e.Version())
+	if e.Version() != 2 {
+		t.Fatalf("sim version %d, want 2", e.Version())
 	}
 }
 
