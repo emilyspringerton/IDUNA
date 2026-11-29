@@ -1347,34 +1347,38 @@ export const shankpitCheckpoints = {
 // Same shape as the SHANKPIT registry above; served by the generic /api/v1/game-checkpoints/{game} router.
 export type DeadweightCheckpoint = ShankpitCheckpoint
 
-const DEADWEIGHT_CHECKPOINTS_BASE = '/api/v1/game-checkpoints/deadweight'
-const DEADWEIGHT_CHECKPOINTS_ADMIN_BASE = '/admin/nock/api/game-checkpoints/deadweight'
+// One client per game-scoped registry (/api/v1/game-checkpoints/{game}, admin writes under /admin/nock/api/game-checkpoints/{game}).
+// has_weights: the checkpoint carries a native-inference blob (D2: what the live bots pack with).
+export type GameCheckpoint = DeadweightCheckpoint & { has_weights?: boolean }
 
-async function dwreq<T>(path: string): Promise<T> {
-  const res = await fetch(`${DEADWEIGHT_CHECKPOINTS_BASE}${path}`, { credentials: 'include' })
-  if (!res.ok) throw new Error(`${res.status}: ${await res.text().catch(() => res.statusText)}`)
-  return (await res.json()) as T
-}
-
-export const deadweightCheckpoints = {
-  list: (role?: string) => dwreq<DeadweightCheckpoint[]>(role ? `?role=${enc(role)}` : ''),
-  getActive: () => dwreq<DeadweightCheckpoint | null>('/active'),
-  activate: (id: number) =>
-    fetch(`${DEADWEIGHT_CHECKPOINTS_ADMIN_BASE}/${id}/activate`, { method: 'PATCH', credentials: 'include' }).then(async (res) => {
-      if (!res.ok) throw new Error(`${res.status}: ${await res.text().catch(() => res.statusText)}`)
-      return (await res.json()) as DeadweightCheckpoint
-    }),
-  setDisabled: (id: number, disabled: boolean) =>
-    fetch(`${DEADWEIGHT_CHECKPOINTS_ADMIN_BASE}/${id}/disable`, {
+export function gameCheckpoints(game: string) {
+  const base = `/api/v1/game-checkpoints/${game}`
+  const adminBase = `/admin/nock/api/game-checkpoints/${game}`
+  const req = async <T,>(path: string): Promise<T> => {
+    const res = await fetch(`${base}${path}`, { credentials: 'include' })
+    if (!res.ok) throw new Error(`${res.status}: ${await res.text().catch(() => res.statusText)}`)
+    return (await res.json()) as T
+  }
+  const patch = (path: string, body?: unknown) =>
+    fetch(`${adminBase}${path}`, {
       method: 'PATCH',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ disabled }),
+      ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     }).then(async (res) => {
       if (!res.ok) throw new Error(`${res.status}: ${await res.text().catch(() => res.statusText)}`)
-      return (await res.json()) as DeadweightCheckpoint
-    }),
+      return (await res.json()) as GameCheckpoint
+    })
+  return {
+    list: (role?: string) => req<GameCheckpoint[]>(role ? `?role=${enc(role)}` : ''),
+    getActive: () => req<GameCheckpoint | null>('/active'),
+    activate: (id: number) => patch(`/${id}/activate`),
+    setDisabled: (id: number, disabled: boolean) => patch(`/${id}/disable`, { disabled }),
+  }
 }
+export type GameCheckpointsApi = ReturnType<typeof gameCheckpoints>
+
+export const deadweightCheckpoints = gameCheckpoints('deadweight')
+export const d2Checkpoints = gameCheckpoints('d2')
 
 // ---------------------------------------------------------------------------------------------
 // Video editor (founder real-time, 2026-09-27: "blue ocean we need a nock video editor that can

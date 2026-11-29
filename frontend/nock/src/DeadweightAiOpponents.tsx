@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { deadweightCheckpoints, type DeadweightCheckpoint } from './api'
+import { type ReactNode } from 'react'
+import { deadweightCheckpoints, type GameCheckpoint as DeadweightCheckpoint, type GameCheckpointsApi } from './api'
 
 // DeadweightAiOpponents.tsx -- DEADWEIGHT's registry view, a port of DeadweightAiOpponents.tsx (same list/disable/hide-disabled/
 // set-as-opponent affordances) against the game-scoped registry. Honest scope: activating marks the checkpoint the registry's
@@ -17,19 +18,25 @@ function CheckpointRow({
   onActivate,
   onToggleDisabled,
   busy,
+  needsWeights,
+  setTitle,
 }: {
   c: DeadweightCheckpoint
   isActive: boolean
   onActivate: () => void
   onToggleDisabled: () => void
   busy: boolean
+  needsWeights?: boolean
+  setTitle?: string
 }) {
+  const canSet = !needsWeights || !!c.has_weights
   return (
     <tr className={[isActive ? 'active-opponent-row' : '', c.is_disabled ? 'disabled-checkpoint-row' : ''].join(' ').trim()}>
       <td className="checkpoint-name">{c.name || `#${c.id}`}</td>
       <td>{ROLE_LABELS[c.role] ?? c.role}</td>
       <td>{c.generation}</td>
       <td>{c.elo.toFixed(0)}</td>
+      {needsWeights && <td>{c.has_weights ? 'yes' : 'no'}</td>}
       <td>{c.source_location}</td>
       <td>{new Date(c.created_at).toLocaleString()}</td>
       <td>
@@ -42,8 +49,8 @@ function CheckpointRow({
         {isActive ? (
           <span className="active-badge">★ current opponent</span>
         ) : (
-          <button type="button" disabled={busy} onClick={onActivate}
-                  title="Marks this checkpoint as the registry's active opponent (the DEADWEIGHT bot pool does not consume it yet).">
+          <button type="button" disabled={busy || !canSet} onClick={onActivate}
+                  title={canSet ? setTitle : 'This checkpoint has no weights blob, so the live bots cannot pack with it.'}>
             Set as opponent
           </button>
         )}
@@ -52,12 +59,37 @@ function CheckpointRow({
   )
 }
 
-const HIDE_DISABLED_STORAGE_KEY = 'nock.deadweightAiOpponents.hideDisabled'
+export interface GameAiOpponentsProps {
+  api: GameCheckpointsApi
+  title: string
+  intro: ReactNode
+  emptyHint: ReactNode
+  storageKey: string
+  /** show the weights column and only allow a checkpoint with weights to be the opponent (the live bots need the blob) */
+  needsWeights?: boolean
+  setTitle?: string
+}
 
 export default function DeadweightAiOpponents() {
+  return (
+    <GameAiOpponents
+      api={deadweightCheckpoints}
+      title="DEADWEIGHT AI Opponents"
+      storageKey="nock.deadweightAiOpponents.hideDisabled"
+      intro={<>Real checkpoints pushed from any training location (e.g. the Colab script) to the shared DEADWEIGHT registry. Disable a
+        checkpoint to exclude it from the league's resume/warm-start. "Set as opponent" marks the registry's active opponent.</>}
+      emptyHint="No checkpoints in the registry yet -- run DEADWEIGHT/training/colab_train.py to push some."
+      setTitle="Marks this checkpoint as the registry's active opponent (the DEADWEIGHT bot pool does not consume it yet)."
+    />
+  )
+}
+
+export function GameAiOpponents({ api, title, intro, emptyHint, storageKey, needsWeights, setTitle }: GameAiOpponentsProps) {
+  const HIDE_DISABLED_STORAGE_KEY = storageKey
   const [list, setList] = useState<DeadweightCheckpoint[]>([])
   const [active, setActive] = useState<DeadweightCheckpoint | null>(null)
   const [roleFilter, setRoleFilter] = useState<string>('')
+  const [sortBy, setSortBy] = useState<'generation' | 'elo'>('generation')
   const [busyId, setBusyId] = useState<number | null>(null)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -84,15 +116,15 @@ export default function DeadweightAiOpponents() {
 
   const refresh = useCallback(() => {
     setLoading(true)
-    Promise.all([deadweightCheckpoints.list(roleFilter || undefined), deadweightCheckpoints.getActive()])
+    Promise.all([api.list(roleFilter || undefined), api.getActive()])
       .then(([l, a]) => {
-        setList([...l].sort((a, b) => b.generation - a.generation))
+        setList(l)
         setActive(a)
         setError(null)
       })
       .catch((err) => setError(String(err)))
       .finally(() => setLoading(false))
-  }, [roleFilter])
+  }, [roleFilter, api])
 
   useEffect(() => {
     refresh()
@@ -102,7 +134,7 @@ export default function DeadweightAiOpponents() {
     setBusyId(c.id)
     setError(null)
     try {
-      await deadweightCheckpoints.activate(c.id)
+      await api.activate(c.id)
       refresh()
     } catch (err) {
       setError(String(err))
@@ -115,7 +147,7 @@ export default function DeadweightAiOpponents() {
     setBusyId(c.id)
     setError(null)
     try {
-      await deadweightCheckpoints.setDisabled(c.id, !c.is_disabled)
+      await api.setDisabled(c.id, !c.is_disabled)
       refresh()
     } catch (err) {
       setError(String(err))
@@ -136,7 +168,7 @@ export default function DeadweightAiOpponents() {
     setBulkBusy(true)
     setError(null)
     try {
-      const results = await Promise.allSettled(targets.map((c) => deadweightCheckpoints.setDisabled(c.id, true)))
+      const results = await Promise.allSettled(targets.map((c) => api.setDisabled(c.id, true)))
       const failed = results.filter((r) => r.status === 'rejected')
       if (failed.length > 0) {
         setError(`${failed.length} of ${targets.length} failed to disable -- see the individual rows and retry those.`)
@@ -148,16 +180,14 @@ export default function DeadweightAiOpponents() {
   }
 
   const hiddenCount = list.filter((c) => c.is_disabled).length
-  const visibleList = hideDisabled ? list.filter((c) => !c.is_disabled) : list
+  const sorted = [...list].sort((a, b) => (sortBy === 'elo' ? b.elo - a.elo : b.generation - a.generation) || b.id - a.id)
+  const visibleList = hideDisabled ? sorted.filter((c) => !c.is_disabled) : sorted
 
   return (
     <div className="ai-opponents">
       <div className="ai-opponents-header">
-        <h2>DEADWEIGHT AI Opponents</h2>
-        <p className="hint">
-          Real checkpoints pushed from any training location (e.g. the Colab script) to the shared DEADWEIGHT registry. Disable a
-          checkpoint to exclude it from the league's resume/warm-start. "Set as opponent" marks the registry's active opponent.
-        </p>
+        <h2>{title}</h2>
+        <p className="hint">{intro}</p>
 
         <label>
           Role{' '}
@@ -166,6 +196,14 @@ export default function DeadweightAiOpponents() {
             <option value="main">Main</option>
             <option value="main_exploiter">Main Exploiter</option>
             <option value="league_exploiter">League Exploiter</option>
+          </select>
+        </label>
+        {' '}
+        <label>
+          Sort{' '}
+          <select value={sortBy} onChange={(e) => setSortBy(e.target.value as 'generation' | 'elo')}>
+            <option value="generation">Newest generation</option>
+            <option value="elo">Elo (league table)</option>
           </select>
         </label>
         {' '}
@@ -191,7 +229,7 @@ export default function DeadweightAiOpponents() {
       {loading ? (
         <p className="hint">Loading…</p>
       ) : list.length === 0 ? (
-        <p className="hint">No checkpoints in the registry yet -- run DEADWEIGHT/training/colab_train.py to push some.</p>
+        <p className="hint">{emptyHint}</p>
       ) : visibleList.length === 0 ? (
         <p className="hint">
           All {list.length} currently-listed checkpoint(s) are disabled and hidden.{' '}
@@ -205,6 +243,7 @@ export default function DeadweightAiOpponents() {
               <th>Role</th>
               <th>Gen</th>
               <th>Elo</th>
+              {needsWeights && <th>Weights</th>}
               <th>From</th>
               <th>Created</th>
               <th>League</th>
@@ -220,6 +259,8 @@ export default function DeadweightAiOpponents() {
                 busy={busyId === c.id || bulkBusy}
                 onActivate={() => activate(c)}
                 onToggleDisabled={() => toggleDisabled(c)}
+                needsWeights={needsWeights}
+                setTitle={setTitle}
               />
             ))}
           </tbody>
