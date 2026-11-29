@@ -260,6 +260,8 @@ func (h *LogsHandler) HandleSearch(w http.ResponseWriter, r *http.Request) {
 // type) arrive in real time instead of only polling /services/search/jobs after the fact.
 func RegisterLogsRoutes(mux *http.ServeMux, h *LogsHandler, keys *jwt.Keys) {
 	mux.HandleFunc("POST /services/collector", h.HandleCollector)
+	// Public, credential-free, size/rate limited intake for native clients' crash reports (client_logs.go).
+	mux.HandleFunc("POST /api/v1/client-logs", (&ClientLogsHandler{Store: h.Store}).Handle)
 	mux.Handle("GET /services/search/jobs",
 		middleware.RequireAuth(keys)(middleware.RequirePermission("logs.read")(http.HandlerFunc(h.HandleSearch))))
 	mux.Handle("GET /services/search/stream",
