@@ -1,3 +1,4 @@
+- fix(ops/vultr): IDUNA's token-signing material now lives on the persistent volume (`KEY_FILE` in the compose template). It sat inside the container, so every redeploy changed what tokens verify against and GFD sign-ins failed as "session invalid or expired". Live box already switched.
 - feat(shankpit): level walls carry a mesh skin -- `mesh` / `normal_map` / `lod_bias` on Wall (asset ids validated as bare tokens, lod_bias in [-3,3], a normal map needs a mesh), kept through widget flattening, absent on plain boxes so every existing level is unchanged. This is the editor/store half of SHANKPIT's mesh override (packages/world/mesh_asset.h, mesh_bake). Not yet: the asset upload/registry endpoints and the NOCK UI. (session: sess-20261128-0210-7f8701d8)
 ## 2026-11-28
 

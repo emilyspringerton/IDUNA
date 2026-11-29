@@ -55,6 +55,7 @@ services:
     env_file: [/etc/iduna/iduna.env]
     environment:
       SQLITE_PATH: /app/var/iduna.db
+      KEY_FILE: /app/var/iduna-key.json
       BASE_URL: https://iam.{{.Zone}}
       SSO_ALLOWED_REDIRECT_HOSTS: "wotan.{{.Zone}},iam.{{.Zone}},{{.Zone}},www.{{.Zone}},localhost,127.0.0.1"
       # Defaults point at /home/fatbaby/IDUNA/var/..., outside the volume: data there would die with the container.
