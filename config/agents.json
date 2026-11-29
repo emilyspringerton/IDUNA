@@ -253,6 +253,15 @@
       ]
     },
     {
+      "id": "00000003-0000-4000-8000-000000000020",
+      "name": "D2-RL",
+      "type": "game_bot_agent",
+      "description": "D2 training pipeline (DEADWEIGHT_2/training, any location) -- uploads ship-packing policy checkpoints to /api/v1/game-checkpoints/d2. Same pattern as DEADWEIGHT-RL. 2026-11-29.",
+      "permissions": [
+        "d2.checkpoints.write"
+      ]
+    },
+    {
       "id": "00000003-0000-4000-8000-00000000001f",
       "name": "EMILY-COLLECTIONS-READER",
       "type": "llm_agent",

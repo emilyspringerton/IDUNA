@@ -114,6 +114,10 @@ var Registry = map[string]Config{
 		Slug:           "d2",
 		PlayPerm:       "d2.play",
 		MatchWritePerm: "d2.match.write",
+		// D2 training pipeline (DEADWEIGHT_2/training, 2026-11-29): the D2-RL agent pushes ship-packing
+		// policy checkpoints to /api/v1/game-checkpoints/d2, same shape as DEADWEIGHT-RL.
+		CheckpointsWritePerm: "d2.checkpoints.write",
+		CheckpointBlobDir:    "./var/d2-checkpoints",
 		// D2_STEAM_APPID: unset until D2 has a real Steamworks App ID (same external,
 		// human-only Valve-partner-account gate as DEADWEIGHT_STEAM_APPID above).
 		// steam-login 404s for this game until it's set.
