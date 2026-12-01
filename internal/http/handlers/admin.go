@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -56,6 +57,8 @@ func (h *AdminHandler) Init() {
 	h.mux.HandleFunc("/admin/users/", h.userAction)
 	h.mux.HandleFunc("/admin/agents", h.agents)
 	h.mux.HandleFunc("/admin/agents/", h.agentAction)
+	h.mux.HandleFunc("/admin/training-tokens", h.trainingTokens)
+	h.mux.HandleFunc("/admin/training-tokens/", h.trainingTokenAction)
 	h.mux.HandleFunc("/admin/audit", h.audit)
 	h.mux.HandleFunc("/admin/apples", h.apples)
 	h.mux.HandleFunc("/admin/apples/", h.appleDetail)
@@ -314,12 +317,8 @@ func (h *AdminHandler) agentAction(w http.ResponseWriter, r *http.Request) {
 			"agent_id": agentID, "permission_name": permName, "operator_id": operatorID,
 		})
 	case "secret":
-		plaintext, err := generateAgentSecret(32)
+		plaintext, err := h.rotateAgentSecret(ctx, agentID, operatorID)
 		if err != nil {
-			http.Error(w, "failed to generate secret: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if err := h.Store.SetAgentCredential(ctx, agentID, plaintext, operatorID); err != nil {
 			http.Error(w, "failed to set credential: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -329,18 +328,6 @@ func (h *AdminHandler) agentAction(w http.ResponseWriter, r *http.Request) {
 		emitAuthEvent(ctx, h.EventLog, "iduna:admin.agent.secret_rotate", "iduna-admin", map[string]any{
 			"agent_id": agentID, "operator_id": operatorID,
 		})
-		// SECTION 551 follow-up, founder real-time 2026-09-25: write the freshly-rotated
-		// plaintext into agent-secrets.env too (merge-safe, see internal/agentsecrets), so
-		// "Reveal secret" below keeps working after a rotation instead of only ever reflecting
-		// whatever cmd/bootstrap last wrote. Best-effort: a write failure here (read-only
-		// filesystem, path not configured) must never break the rotation itself, which already
-		// succeeded in the database above -- the operator still sees the plaintext once, right
-		// now, in the response below, same as before this feature existed.
-		if h.AgentSecretsPath != "" {
-			if agent, err := h.Store.GetAgentByID(ctx, agentID); err == nil && agent != nil {
-				_ = agentsecrets.WriteMerged(h.AgentSecretsPath, map[string]string{agent.Name: plaintext})
-			}
-		}
 		// One-time reveal: this plaintext is never retrievable again after this
 		// response (only the bcrypt/SHA-256 hash is persisted) UNLESS the write-through
 		// above succeeded, in which case "Reveal secret" on the agents list can show it again.
@@ -391,6 +378,182 @@ func (h *AdminHandler) agentAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/admin/agents", http.StatusSeeOther)
+}
+
+// --- training tokens ---
+
+// trainingTokenRow is the per-agent view model for /admin/training-tokens.
+type trainingTokenRow struct {
+	ID                string
+	Name              string
+	Status            string
+	Permissions       []string
+	HasCredential     bool
+	HasRecordedSecret bool
+	// ExpectedPermission is the checkpoint-write permission minting would grant this agent when
+	// it has none yet (derived from its name); empty for agents that don't follow that naming.
+	ExpectedPermission  string
+	HasCheckpointAccess bool
+}
+
+func hasCheckpointWrite(permissions []string) bool {
+	for _, p := range permissions {
+		if strings.HasSuffix(p, ".checkpoints.write") {
+			return true
+		}
+	}
+	return false
+}
+
+// trainingPermissionFor derives the checkpoint-write permission a training agent should hold from
+// its own name: BRAWLPIT-RL -> brawlpit.checkpoints.write, D2-RL -> d2.checkpoints.write. Matches the
+// names/permissions config/agents.json declares for these agents, so minting from this page can
+// finish the job cmd/bootstrap normally does instead of sending the operator off to grant it by
+// hand on the Agent Registry first. Empty when the name doesn't follow the -RL convention.
+func trainingPermissionFor(name string) string {
+	upper := strings.ToUpper(strings.TrimSpace(name))
+	if !strings.HasSuffix(upper, "-RL") || len(upper) == len("-RL") {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSuffix(upper, "-RL")) + ".checkpoints.write"
+}
+
+// isTrainingAgent reports whether an agent belongs on the training-token page: it holds a
+// checkpoint-write permission already, or its -RL name says it is meant to. Registering agents and
+// granting arbitrary permissions still happens on the Agent Registry -- this page only covers the
+// training roster and the one permission its tokens need.
+func isTrainingAgent(a auth.Agent) bool {
+	return hasCheckpointWrite(a.Permissions) || trainingPermissionFor(a.Name) != ""
+}
+
+func (h *AdminHandler) trainingTokens(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.NotFound(w, r)
+		return
+	}
+	ctx := r.Context()
+	agents, err := h.Store.ListAgents(ctx)
+	if err != nil {
+		http.Error(w, "failed to list agents: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	rows := make([]trainingTokenRow, 0, len(agents))
+	for _, a := range agents {
+		if !isTrainingAgent(a) {
+			continue
+		}
+		row := trainingTokenRow{
+			ID:                  a.ID,
+			Name:                a.Name,
+			Status:              a.Status,
+			Permissions:         a.Permissions,
+			HasCredential:       a.HasCredential,
+			HasCheckpointAccess: hasCheckpointWrite(a.Permissions),
+		}
+		if !row.HasCheckpointAccess {
+			row.ExpectedPermission = trainingPermissionFor(a.Name)
+		}
+		if h.AgentSecretsPath != "" {
+			_, row.HasRecordedSecret = agentsecrets.Lookup(h.AgentSecretsPath, a.Name)
+		}
+		rows = append(rows, row)
+	}
+	renderHTML(w, adminTrainingTokensTmpl, map[string]any{
+		"Title":          "Training Tokens",
+		"Agents":         rows,
+		"HasSecretsFile": h.AgentSecretsPath != "",
+	})
+}
+
+// trainingTokenAction handles POST /admin/training-tokens/{id}/mint.
+func (h *AdminHandler) trainingTokenAction(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/admin/training-tokens/"), "/")
+	if len(parts) < 2 || parts[0] == "" || parts[1] != "mint" {
+		http.Error(w, "invalid path", http.StatusBadRequest)
+		return
+	}
+	agentID := parts[0]
+	ctx := r.Context()
+	operatorID := middleware.SubjectFromContext(ctx)
+
+	agent, err := h.Store.GetAgentByID(ctx, agentID)
+	if err != nil {
+		http.Error(w, "agent not found: "+err.Error(), http.StatusNotFound)
+		return
+	}
+	if agent == nil {
+		http.Error(w, "agent not found", http.StatusNotFound)
+		return
+	}
+	if !isTrainingAgent(*agent) {
+		http.Error(w, "agent "+agent.Name+" is not a training agent -- grant it a checkpoint-write permission on the Agent Registry first, then mint its token here", http.StatusBadRequest)
+		return
+	}
+	// A seeded -RL training agent that never got its permission (cmd/bootstrap not run against this
+	// database, the exact state that left trainers without a working token) gets it here, so one
+	// click on this page yields a token that can actually write checkpoints. Agents that already
+	// hold one are never widened beyond it.
+	if !hasCheckpointWrite(agent.Permissions) {
+		perm := trainingPermissionFor(agent.Name)
+		if perm == "" {
+			http.Error(w, "agent "+agent.Name+" has no checkpoint-write permission and none can be derived from its name -- grant one on the Agent Registry first", http.StatusBadRequest)
+			return
+		}
+		if err := h.Store.GrantAgentPermission(ctx, agentID, perm, operatorID); err != nil {
+			http.Error(w, "failed to grant "+perm+": "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		emitAuthEvent(ctx, h.EventLog, "iduna:admin.agent_permission.grant", "iduna-admin", map[string]any{
+			"agent_id": agentID, "permission_name": perm, "operator_id": operatorID,
+		})
+		if refreshed, err := h.Store.GetAgentByID(ctx, agentID); err == nil && refreshed != nil {
+			agent = refreshed
+		}
+	}
+	plaintext, err := h.rotateAgentSecret(ctx, agentID, operatorID)
+	if err != nil {
+		http.Error(w, "failed to mint training token: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	// The token value itself is never logged -- same discipline as every other credential path.
+	emitAuthEvent(ctx, h.EventLog, "iduna:admin.training_token.mint", "iduna-admin", map[string]any{
+		"agent_id": agentID, "agent_name": agent.Name, "operator_id": operatorID,
+	})
+	renderHTML(w, adminTrainingTokenTmpl, map[string]any{
+		"Title":       "Training Token",
+		"AgentID":     agent.ID,
+		"AgentName":   agent.Name,
+		"Plaintext":   plaintext,
+		"Permissions": agent.Permissions,
+	})
+}
+
+// rotateAgentSecret generates a fresh M2M secret for an agent, persists its hash, and writes the
+// plaintext through to agent-secrets.env (merge-safe, see internal/agentsecrets) so "Reveal
+// secret" keeps working afterwards instead of only ever reflecting whatever cmd/bootstrap last
+// wrote. Shared by the Agent Registry's rotate action and /admin/training-tokens; the caller owns
+// the audit event, since the two surfaces record different intents (rotate vs. mint a training
+// token). The write-through is best-effort: a read-only filesystem or an unset path must never
+// break a rotation that already succeeded in the database -- the caller still shows the plaintext
+// once in its response.
+func (h *AdminHandler) rotateAgentSecret(ctx context.Context, agentID, operatorID string) (string, error) {
+	plaintext, err := generateAgentSecret(32)
+	if err != nil {
+		return "", err
+	}
+	if err := h.Store.SetAgentCredential(ctx, agentID, plaintext, operatorID); err != nil {
+		return "", err
+	}
+	if h.AgentSecretsPath != "" {
+		if agent, err := h.Store.GetAgentByID(ctx, agentID); err == nil && agent != nil {
+			_ = agentsecrets.WriteMerged(h.AgentSecretsPath, map[string]string{agent.Name: plaintext})
+		}
+	}
+	return plaintext, nil
 }
 
 // generateAgentSecret returns a cryptographically random hex string of
@@ -562,6 +725,7 @@ pre{background:#1a1a1a;color:#d4d0c8;padding:12px;font-size:11px;overflow-x:auto
   <a href="/admin">Overview</a>
   <a href="/admin/users">Users</a>
   <a href="/admin/agents">Agents</a>
+  <a href="/admin/training-tokens">Training Tokens</a>
   <a href="/admin/audit">Audit Log</a>
   <a href="/admin/apples">Apples</a>
   <a href="/admin/saga">SAGA</a>
@@ -672,6 +836,7 @@ var adminOverviewTmpl = mustParseTmpl("overview", `
   <tr><td><a href="/admin/gm">Game Master tools</a></td><td class="meta">search + disable/enable a DragonsNShit account</td></tr>
   <tr><td><a href="/admin/saga">SAGA divergence queue</a></td><td class="meta">vaporware debt + dark matter, per repo</td></tr>
   <tr><td><a href="/admin/agents">Register a new agent</a></td><td class="meta">M2M credential, permission grants</td></tr>
+  <tr><td><a href="/admin/training-tokens">Mint a training token</a></td><td class="meta">working credential for a training agent, ready for its trainer</td></tr>
   <tr><td><a href="/admin/apples">Apples ledger</a></td><td class="meta">golden documentation audit trail</td></tr>
   <tr><td><a href="/admin/clubs">WOTAN Clubs</a></td><td class="meta">search, suspend, transfer, audit; platform caps + permission catalog</td></tr>
   <tr><td><a href="/admin/identities">WOTAN Identities</a></td><td class="meta">linked accounts, upload keys, force-unlink, operator-assisted merge</td></tr>
@@ -813,10 +978,15 @@ var adminAgentsTmpl = mustParseTmpl("agents", `
     <form class="inline" method="POST" action="/admin/agents/{{.ID}}/secret">
       <button type="submit">Generate Secret</button>
     </form>
-    {{else if $.HasSecretsFile}}
+    {{else}}
+    <form class="inline" method="POST" action="/admin/agents/{{.ID}}/secret">
+      <button type="submit" onclick="return confirm('Rotate this agent secret? The current secret stops working immediately.')">Rotate secret</button>
+    </form>
+    {{if $.HasSecretsFile}}
     <form class="inline" method="POST" action="/admin/agents/{{.ID}}/reveal-secret">
       <button type="submit">Reveal secret</button>
     </form>
+    {{end}}
     {{end}}
   </td>
 </tr>
@@ -845,6 +1015,82 @@ credential from (e.g. an env file or secrets manager) -- you can come back to
 <p class="meta" style="margin-top:12px">Agent ID: {{.AgentID}}</p>
 </div>
 <a href="/admin/agents">← Back to Agent Registry</a>
+{{end}}`)
+
+var adminTrainingTokensTmpl = mustParseTmpl("training-tokens", `
+{{define "body"}}
+<h1>Training Tokens</h1>
+<p class="meta" style="margin-bottom:16px">
+A training token is an agent's machine credential: the trainer hands it over at
+<code>POST /api/v1/auth/agent</code> and gets back a one-hour JWT carrying that agent's
+checkpoint permissions. Minting replaces the previous token for that agent, which stops working
+immediately. Agents and their permissions are managed on the <a href="/admin/agents">Agent Registry</a>.
+</p>
+
+{{if .Agents}}
+<table>
+<tr><th>Agent</th><th>Status</th><th>Checkpoint access</th><th>Token</th><th>Actions</th></tr>
+{{range .Agents}}
+<tr>
+  <td>{{.Name}}<br><span class="meta">{{.ID}}</span></td>
+  <td>{{statusBadge .Status}}</td>
+  <td class="meta">
+    {{if .HasCheckpointAccess}}{{join .Permissions ", "}}
+    {{else}}no checkpoint permission yet — minting grants <code>{{.ExpectedPermission}}</code>{{end}}
+  </td>
+  <td class="meta">
+    {{if .HasRecordedSecret}}recorded — reveal with the button
+    {{else if .HasCredential}}set, but no plaintext recorded — mint to get a usable one
+    {{else}}none yet — mint one{{end}}
+  </td>
+  <td>
+    <form class="inline" method="POST" action="/admin/training-tokens/{{.ID}}/mint">
+      <button type="submit" onclick="return confirm('Mint a new training token for {{.Name}}? The current token stops working immediately.')">{{if .HasCredential}}Mint new token{{else}}Mint token{{end}}</button>
+    </form>
+    {{if and .HasRecordedSecret $.HasSecretsFile}}
+    <form class="inline" method="POST" action="/admin/agents/{{.ID}}/reveal-secret">
+      <button type="submit">Reveal</button>
+    </form>
+    {{end}}
+  </td>
+</tr>
+{{end}}
+</table>
+{{else}}
+<p class="empty">No training agents yet — an agent shows up here once it holds a checkpoint-write
+permission (e.g. <code>shankpit.checkpoints.write</code>) or is named like <code>SHANKPIT-RL</code>.
+Register one on the <a href="/admin/agents">Agent Registry</a>.</p>
+{{end}}
+{{end}}`)
+
+var adminTrainingTokenTmpl = mustParseTmpl("training-token", `
+{{define "body"}}
+<h1>Training Token — {{.AgentName}}</h1>
+<div class="section-card">
+<p style="margin-bottom:12px"><strong>Copy it now.</strong> This replaces the agent's previous token,
+which no longer works. "Reveal" on <a href="/admin/training-tokens">Training Tokens</a> can show it
+again while <code>var/agent-secrets.env</code> keeps it.</p>
+<pre style="font-size:13px">{{.Plaintext}}</pre>
+<p class="meta" style="margin-top:12px">Agent ID: {{.AgentID}} · permissions: {{join .Permissions ", "}}</p>
+</div>
+
+<div class="section-card">
+<h2>Hand it to the trainer</h2>
+<pre>export IDUNA_BASE_URL="https://iam.okemily.com"
+export IDUNA_AGENT_NAME="{{.AgentName}}"
+export IDUNA_AGENT_SECRET="{{.Plaintext}}"</pre>
+<p class="meta">Use <code>http://localhost:8080</code> instead of the URL above against a local IDUNA.</p>
+</div>
+
+<div class="section-card">
+<h2>Check that it works</h2>
+<pre>curl -s -X POST "$IDUNA_BASE_URL/api/v1/auth/agent" \
+  -H 'Content-Type: application/json' \
+  -d '{"agent_name":"{{.AgentName}}","agent_secret":"'"$IDUNA_AGENT_SECRET"'"}'</pre>
+<p class="meta">A 200 with an <code>access_token</code> means the trainer can authenticate. A 401 means the
+token was copied wrong or has since been rotated.</p>
+</div>
+<a href="/admin/training-tokens">← Back to Training Tokens</a>
 {{end}}`)
 
 var adminAuditTmpl = mustParseTmpl("audit", `
