@@ -15,6 +15,7 @@ type hwliveFake struct {
 	verbs []string
 	stdin []string
 	live  bool
+	audio string
 }
 
 func (f *hwliveFake) Run(_ context.Context, verb string, stdin []byte) ([]byte, error) {
@@ -25,12 +26,16 @@ func (f *hwliveFake) Run(_ context.Context, verb string, stdin []byte) ([]byte, 
 		f.live = true
 	case "stop":
 		f.live = false
+	case "audio game":
+		f.audio = "game"
+	case "audio mixforge":
+		f.audio = "mixforge"
 	}
 	st := "inactive"
 	if f.live {
 		st = "active"
 	}
-	return []byte(`{"stream":"` + st + `","gui":"active","display":"active","relay":"inactive","key_set":true,"key_hint":"…DEFg","since":"Tue"}`), nil
+	return []byte(`{"stream":"` + st + `","gui":"active","display":"active","relay":"inactive","key_set":true,"key_hint":"…DEFg","since":"Tue","audio":"` + f.audio + `"}`), nil
 }
 
 func hwliveAdmin(f *hwliveFake) *AdminHandler {
@@ -95,5 +100,37 @@ func TestHWLiveKeyStartStop(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("POST", "/admin/hwlive/reboot", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown action: %d", rec.Code)
+	}
+}
+
+func TestHWLiveAudioToggle(t *testing.T) {
+	f := &hwliveFake{}
+	h := hwliveAdmin(f)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/admin/hwlive", nil))
+	if b := rec.Body.String(); !strings.Contains(b, "Stream audio") || !strings.Contains(b, "MIXFORGE overrides the game") {
+		t.Fatalf("page: %s", b)
+	}
+	post := func(mode string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/admin/hwlive/audio", strings.NewReader(url.Values{"mode": {mode}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := post("mixforge"); rec.Code != http.StatusSeeOther || f.verbs[len(f.verbs)-1] != "audio mixforge" || !strings.Contains(rec.Header().Get("Location"), "msg=") {
+		t.Fatalf("mixforge: %d %v %s", rec.Code, f.verbs, rec.Header().Get("Location"))
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/admin/hwlive", nil))
+	if b := rec.Body.String(); !strings.Contains(b, "Game audio back on") {
+		t.Fatalf("after mixforge, the page offers the game back: %s", b)
+	}
+	n := len(f.verbs)
+	if rec := post("reboot"); rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "err=") || len(f.verbs) != n {
+		t.Fatalf("a bad mode reaches no box: %d %v", rec.Code, f.verbs)
+	}
+	if rec := post("game"); f.verbs[len(f.verbs)-1] != "audio game" {
+		t.Fatalf("game: %d %v", rec.Code, f.verbs)
 	}
 }

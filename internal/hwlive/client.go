@@ -37,6 +37,16 @@ const (
 	VerbStop     = "stop"
 	VerbSetKey   = "set-key"
 	VerbClearKey = "clear-key"
+	// the stream's audio (founder 2026-12-01: "a toggle for mixforge overriding the game audio"): sent as "audio game" or
+	// "audio mixforge", nothing else
+	VerbAudioGame     = "audio game"
+	VerbAudioMixforge = "audio mixforge"
+)
+
+// Audio modes: the game's own sound, or MIXFORGE's on-air DJ mix overriding it while a DJ is on air.
+const (
+	AudioGame     = "game"
+	AudioMixforge = "mixforge"
 )
 
 // Status is hwlive-ctl's one JSON line.
@@ -48,6 +58,15 @@ type Status struct {
 	KeySet  bool   `json:"key_set"`
 	KeyHint string `json:"key_hint"` // "…abcd", never more
 	Since   string `json:"since"`    // when hwlive-stream last became active
+	Audio   string `json:"audio"`    // "game" or "mixforge" (hwlive-ctl audio); "" from a box older than the toggle
+}
+
+// AudioMode is the stream's audio mode, "game" when the box does not say.
+func (s Status) AudioMode() string {
+	if s.Audio == AudioMixforge {
+		return AudioMixforge
+	}
+	return AudioGame
 }
 
 // Live reports whether the stream process is running.
@@ -99,6 +118,17 @@ func (c *Client) do(ctx context.Context, verb string, stdin []byte) (Status, err
 func (c *Client) Status(ctx context.Context) (Status, error) { return c.do(ctx, VerbStatus, nil) }
 func (c *Client) Start(ctx context.Context) (Status, error)  { return c.do(ctx, VerbStart, nil) }
 func (c *Client) Stop(ctx context.Context) (Status, error)   { return c.do(ctx, VerbStop, nil) }
+
+// SetAudio switches the stream's audio between the game and MIXFORGE; any other mode is refused here, before the box.
+func (c *Client) SetAudio(ctx context.Context, mode string) (Status, error) {
+	switch mode {
+	case AudioGame:
+		return c.do(ctx, VerbAudioGame, nil)
+	case AudioMixforge:
+		return c.do(ctx, VerbAudioMixforge, nil)
+	}
+	return Status{}, fmt.Errorf("hwlive: audio mode %q is not game or mixforge", mode)
+}
 func (c *Client) ClearKey(ctx context.Context) (Status, error) {
 	return c.do(ctx, VerbClearKey, nil)
 }
@@ -168,7 +198,7 @@ func NewSSHRunner(target, keyFile, pinnedHostKey string) (*SSHRunner, error) {
 
 func (s *SSHRunner) Run(ctx context.Context, verb string, stdin []byte) ([]byte, error) {
 	switch verb {
-	case VerbStatus, VerbStart, VerbStop, VerbSetKey, VerbClearKey:
+	case VerbStatus, VerbStart, VerbStop, VerbSetKey, VerbClearKey, VerbAudioGame, VerbAudioMixforge:
 	default:
 		return nil, fmt.Errorf("hwlive: %q is not a hwlive-ctl verb", verb)
 	}

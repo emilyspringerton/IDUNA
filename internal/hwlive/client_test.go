@@ -201,3 +201,31 @@ func TestSSHRunnerAgainstARealServer(t *testing.T) {
 		t.Fatal("a non-verb was sent")
 	}
 }
+
+// the stream's audio toggle: exactly "audio game" / "audio mixforge" reach the box, anything else is refused before it
+func TestSetAudioSendsOnlyTheTwoVerbs(t *testing.T) {
+	f := &fakeBox{out: `{"stream":"active","audio":"mixforge"}`}
+	c := &Client{R: f}
+	s, err := c.SetAudio(context.Background(), AudioMixforge)
+	if err != nil || s.AudioMode() != AudioMixforge || f.verbs[0] != "audio mixforge" {
+		t.Fatalf("mixforge: %v %+v %v", err, s, f.verbs)
+	}
+	f.out = `{"stream":"active","audio":"game"}`
+	if s, err = c.SetAudio(context.Background(), AudioGame); err != nil || s.AudioMode() != AudioGame || f.verbs[1] != "audio game" {
+		t.Fatalf("game: %v %+v %v", err, s, f.verbs)
+	}
+	for _, m := range []string{"", "MIXFORGE", "mixforge;reboot", "game\nstop"} {
+		if _, err := c.SetAudio(context.Background(), m); err == nil {
+			t.Errorf("accepted %q", m)
+		}
+	}
+	if len(f.verbs) != 2 {
+		t.Fatalf("box called for a refused mode: %v", f.verbs)
+	}
+	if (Status{}).AudioMode() != AudioGame {
+		t.Fatal("an older box (no audio field) reads as game")
+	}
+	if _, err := (&SSHRunner{}).Run(context.Background(), "audio reboot", nil); err == nil || !strings.Contains(err.Error(), "not a hwlive-ctl verb") {
+		t.Fatalf("the SSH runner must refuse other audio verbs: %v", err)
+	}
+}

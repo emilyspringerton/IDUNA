@@ -80,6 +80,13 @@ func (h *AdminHandler) hwliveAction(w http.ResponseWriter, r *http.Request) {
 	case "clear-key":
 		st, err = h.HWLive.ClearKey(ctx)
 		msg = "Stream key removed; the stream is off."
+	case "audio":
+		st, err = h.HWLive.SetAudio(ctx, r.FormValue("mode"))
+		if st.AudioMode() == hwlive.AudioMixforge {
+			msg = "Stream audio: MIXFORGE. While a DJ is on air the stream plays the DJ's mix; with no DJ on air the game is heard."
+		} else {
+			msg = "Stream audio: the game's music and songs."
+		}
 	default:
 		http.NotFound(w, r)
 		return
@@ -88,6 +95,7 @@ func (h *AdminHandler) hwliveAction(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		detail["stream"] = st.Stream
 		detail["key_hint"] = st.KeyHint
+		detail["audio"] = st.AudioMode()
 	} else {
 		detail["error"] = err.Error()
 	}
@@ -130,6 +138,16 @@ var adminHWLiveTmpl = mustParseTmpl("hwlive", `
 {{else}}
 <p class="empty">Set the stream key below before going live.</p>
 {{end}}
+</div>
+<div class="section-card">
+<h2 style="margin-top:0">Stream audio</h2>
+<p style="margin-bottom:10px">Now: {{if eq .S.AudioMode "mixforge"}}<b>MIXFORGE</b> <span class="meta">the DJ's on-air mix overrides the game while a DJ is on air; with no DJ on air the game is heard</span>{{else}}<b>Game</b> <span class="meta">the zone music and the bard's songs; a DJ is not heard</span>{{end}}</p>
+{{if eq .S.AudioMode "mixforge"}}
+<form method="POST" action="/admin/hwlive/audio" class="inline"><input type="hidden" name="mode" value="game"><input type="submit" value="Game audio back on"></form>
+{{else}}
+<form method="POST" action="/admin/hwlive/audio" class="inline"><input type="hidden" name="mode" value="mixforge"><input type="submit" value="MIXFORGE overrides the game"></form>
+{{end}}
+<p class="meta" style="margin-top:8px">DJs play from the SHANKPHONE's DJ tab (MIXFORGE's room on the game box): take a seat and press <i>Go on air</i>. The stream page listens to the room without taking a seat. Switching takes about two seconds.</p>
 </div>
 <div class="section-card">
 <h2 style="margin-top:0">Twitch stream key</h2>
