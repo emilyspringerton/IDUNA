@@ -156,6 +156,7 @@ NOCK_VIDEO_MAX_MB     — per-upload size cap for NOCK video uploads (phone + de
 SSO_GOOGLE_REDIRECT_URIS — comma-separated list of full callback URLs, one per host the SSO login page can be reached at; each must be registered in Google Cloud Console; default "<BASE_URL>/api/v1/auth/sso/google/callback,https://iam.okemily.com/api/v1/auth/sso/google/callback"
 BNET_CLIENT_ID / BNET_CLIENT_SECRET / BNET_REDIRECT_URI — Battle.net OAuth app (human-only registration); unset = provider disabled (404); redirect default BASE_URL + /api/v1/auth/sso/battlenet/callback
 TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET / TWITCH_REDIRECT_URI — Twitch app (login + link, no scopes either way); redirect default BASE_URL + /api/v1/auth/sso/twitch/callback
+HWLIVE_SSH_TARGET / HWLIVE_SSH_KEY_FILE / HWLIVE_SSH_HOST_KEY — Hammer World Live control (/admin/hwlive): root@play.okemily.com, a key bound on the box to the forced command /usr/local/sbin/hwlive-ctl, and the box's pinned host key; unset = page says not configured
 SSO_ALLOWED_REDIRECT_HOSTS — comma-separated hostnames /api/v1/auth/sso/login's redirect_uri is allowed to target; default "wotan.okemily.com,localhost,127.0.0.1"
 ```
 

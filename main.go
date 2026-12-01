@@ -20,6 +20,7 @@ import (
 	authjwt "iduna/internal/auth/jwt"
 	"iduna/internal/blog"
 	"iduna/internal/brawlpit"
+	"iduna/internal/hwlive"
 	"iduna/internal/deckstats"
 	"iduna/internal/drive"
 	"iduna/internal/http/handlers"
@@ -143,6 +144,12 @@ func main() {
 		DriveSlurp:       driveSlurpH,
 		OpenExecutive:    openexecutiveH,
 		AgentSecretsPath: filepath.Join(getenv("IDUNA_ROOT", "."), "var", "agent-secrets.env"),
+	}
+	// Hammer World Live step 3: stream on/off + Twitch key over SSH to the game box's forced command (internal/hwlive).
+	if hw, err := hwlive.FromEnv(); err != nil {
+		log.Printf("hwlive: %v (the Back Office page will say not configured)", err)
+	} else {
+		adminH.HWLive = hw
 	}
 	adminH.Init()
 	adminLoginH := &handlers.AdminLoginHandler{Store: iamStore, Keys: keys, Issuer: issuer, CookieDomain: os.Getenv("IDUNA_ADMIN_COOKIE_DOMAIN")}

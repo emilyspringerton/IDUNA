@@ -16,6 +16,7 @@ import (
 	"iduna/internal/agentsecrets"
 	"iduna/internal/auth"
 	"iduna/internal/http/middleware"
+	"iduna/internal/hwlive"
 	"iduna/internal/mailinglist"
 	"iduna/internal/store"
 	"iduna/internal/userlog"
@@ -36,7 +37,9 @@ type AdminHandler struct {
 	// the rotate-path write-through below, matching this handler's own "optional field, nil/empty
 	// degrades gracefully" convention for EventLog/Mailinglist above.
 	AgentSecretsPath string
-	mux              *http.ServeMux
+	// HWLive drives Hammer World Live on the game box (admin_hwlive.go); nil = not configured, the page says so.
+	HWLive *hwlive.Client
+	mux    *http.ServeMux
 }
 
 // Init registers routes on the handler's internal mux. Call once after construction.
@@ -74,6 +77,8 @@ func (h *AdminHandler) Init() {
 	h.mux.HandleFunc("/admin/openexecutive/provision", h.openExecutiveProvision)
 	h.mux.HandleFunc("/admin/promptoverse-queue", h.promptoverseQueue)
 	h.mux.HandleFunc("/admin/promptoverse-queue/remove", h.promptoverseQueueRemove)
+	h.mux.HandleFunc("/admin/hwlive", h.hwlivePage)
+	h.mux.HandleFunc("/admin/hwlive/", h.hwliveAction)
 	h.mux.HandleFunc("/admin/drive-slurp", h.DriveSlurp.page)
 	h.mux.HandleFunc("/admin/drive-slurp/oauth/start", h.DriveSlurp.oauthStart)
 	h.mux.HandleFunc("/admin/drive-slurp/oauth/callback", h.DriveSlurp.oauthCallback)
@@ -734,6 +739,7 @@ pre{background:#1a1a1a;color:#d4d0c8;padding:12px;font-size:11px;overflow-x:auto
   <a href="/admin/promptoverse-queue">Prompt-o-verse Queue</a>
   <a href="/admin/drive-slurp">Drive Slurp</a>
   <a href="/admin/kanban">Kanban</a>
+  <a href="/admin/hwlive">Hammer World Live</a>
   <a href="/admin/qr">QR Codes</a>
   <a href="/admin/nock">NOCK / BRAWLPIT Levels</a>
   <a href="https://exec.okemily.com" target="_blank" rel="noopener noreferrer">OpenExecutive</a>
