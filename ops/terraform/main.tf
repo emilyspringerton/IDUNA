@@ -80,10 +80,13 @@ resource "cloudflare_dns_record" "mixforge" {
   zone_id = var.okemily_zone_id
   name    = "mixforge"
   type    = "A"
-  content = var.server_ipv4
-  ttl     = 300
-  proxied = false
-  comment = "MIXFORGE DJ-room demo -- managed by Terraform, see IDUNA/ops/terraform/main.tf"
+  # 2026-12-01: GCP is gone. MIXFORGE now runs on the game box (play.okemily.com) behind the WOTAN box, which is the
+  # public edge (MIXFORGE/ops/gamebox/wotan-mixforge.conf). So this record is the WOTAN IP, proxied (orange): Cloudflare
+  # terminates TLS, and WOTAN holds a Cloudflare origin cert for the name. No certbot. Set live via the API on the same day.
+  content = "64.177.15.59"
+  ttl     = 1
+  proxied = true
+  comment = "MIXFORGE -- WOTAN edge -> game box; see MIXFORGE/README.md Live"
 }
 
 output "mixforge_fqdn" {
