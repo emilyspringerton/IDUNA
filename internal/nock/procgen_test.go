@@ -30,6 +30,9 @@ func requireProcGenTools(t *testing.T) {
 	if !binAvailable(javacBin()) {
 		t.Skip("javac not available, skipping real procedural-texture test")
 	}
+	if _, err := exec.LookPath(convertBin); err != nil { // the PPM -> PNG step (imagemagick.go)
+		t.Skip("ImageMagick convert not available, skipping real procedural-texture test")
+	}
 }
 
 const validCheckerSource = `(module gentexture)

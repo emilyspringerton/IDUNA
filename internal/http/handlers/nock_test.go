@@ -155,6 +155,9 @@ func requireProcGenForHandlerTest(t *testing.T) {
 			t.Skip("parena compiler not available, skipping real procedural-texture handler test")
 		}
 	}
+	if _, err := exec.LookPath("convert"); err != nil { // nock's PPM -> PNG step
+		t.Skip("ImageMagick convert not available, skipping real procedural-texture handler test")
+	}
 }
 
 func TestNockHandler_AddProceduralLayer(t *testing.T) {
