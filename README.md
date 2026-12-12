@@ -361,6 +361,30 @@ exact regression class is now actually covered, not just checked-the-box.
 
 ---
 
+## AI training: job queue, training tokens, Colab worker (2026-12-12)
+
+Bot training runs for BRAWLPIT, SHANKPIT and D2 are requested from the back end and worked by a Colab cell
+(SHANKPIT Dec 9 plan, section 13; `internal/training`, migration `202612120001_training_jobs.sql`).
+
+- **NOCK → AI → Training:** mint a training token, request a run (game, seed, runtime cap, config), watch
+  runs (status, generation, heartbeat, the checkpoints each pushed), stop a run, revoke a token.
+- **Training token:** 48 hours and all three games, minted with one button. It may push checkpoints and work
+  the queue, nothing else: `jwt.Verify` refuses its audience (`iduna-training`), so the back office, the
+  IAM, player data and token refresh reject it. GoblinFoxDragon's offline verifier refuses it too. Each
+  request is checked against its row, so revoke is immediate. Every push is logged against it.
+- **Worker:** `scripts/colab_worker.py`, pasted into one Colab cell. It takes the training token and a
+  GitHub read token, claims the next queued run, clones and builds the game with that game's own Colab
+  steps, runs its league trainer with `--resume-from-registry`, and heartbeats every minute. The trainers
+  are unchanged: `POST /api/v1/auth/agent` answers a training token given as the agent secret with the same
+  token. One run per game at a time; a run without a heartbeat for 15 minutes is failed.
+- **Verified locally:** the worker ran D2's real `d2_train.py --dry-run` against a local IDUNA. It
+  logged in with the token, resumed from the registry, pushed six checkpoints linked to the run, and the
+  run finished succeeded. **Not yet run on Colab itself**, and the BRAWLPIT and SHANKPIT adapters have only
+  been checked for the commands they build, not run. Stop the games box's `d2-train` service before a
+  Colab run pushes D2 checkpoints: only one trainer may push to a game's registry.
+- Tests: `go test ./internal/training/ ./internal/http/handlers/ -run Training`,
+  `python3 -m unittest scripts/test_colab_worker.py`.
+
 ## Bob — database admin agent
 
 Bob (`cmd/bob-agent`) is IDUNA's DB specialist. He:
