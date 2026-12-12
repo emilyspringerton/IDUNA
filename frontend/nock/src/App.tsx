@@ -9,6 +9,7 @@ import RigTools from './RigTools'
 import ShankpitAiOpponents from './ShankpitAiOpponents'
 import DeadweightAiOpponents from './DeadweightAiOpponents'
 import D2AiOpponents from './D2AiOpponents'
+import GfdAiOpponents from './GfdAiOpponents'
 import Training from './Training'
 import ShankpitMaterials from './ShankpitMaterials'
 import ShankpitWidgets from './ShankpitWidgets'
@@ -1359,8 +1360,8 @@ function BackupDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
-type Tab = 'projects' | 'textures' | 'animations' | 'robots' | 'door-scripts' | 'brawlpit' | 'ai-opponents' | 'shankpit' | 'shankpit-ai-opponents' | 'shankpit-materials' | 'shankpit-widgets' | 'deadweight-ai-opponents' | 'd2-ai-opponents' | 'training' | 'sprays' | 'video' | 'sounds' | 'booth' | 'generators' | 'code'
-const VALID_TABS: Tab[] = ['projects', 'textures', 'animations', 'robots', 'door-scripts', 'brawlpit', 'ai-opponents', 'shankpit', 'shankpit-ai-opponents', 'shankpit-materials', 'shankpit-widgets', 'deadweight-ai-opponents', 'd2-ai-opponents', 'training', 'sprays', 'video', 'sounds', 'booth', 'generators', 'code']
+type Tab = 'projects' | 'textures' | 'animations' | 'robots' | 'door-scripts' | 'brawlpit' | 'ai-opponents' | 'shankpit' | 'shankpit-ai-opponents' | 'shankpit-materials' | 'shankpit-widgets' | 'deadweight-ai-opponents' | 'd2-ai-opponents' | 'gfd-ai-opponents' | 'training' | 'sprays' | 'video' | 'sounds' | 'booth' | 'generators' | 'code'
+const VALID_TABS: Tab[] = ['projects', 'textures', 'animations', 'robots', 'door-scripts', 'brawlpit', 'ai-opponents', 'shankpit', 'shankpit-ai-opponents', 'shankpit-materials', 'shankpit-widgets', 'deadweight-ai-opponents', 'd2-ai-opponents', 'gfd-ai-opponents', 'training', 'sprays', 'video', 'sounds', 'booth', 'generators', 'code']
 
 // Founder real-time: "deep links into that interface url wise? i have to click on it every time
 // i reload" -- a real, deep-linkable tab, not just in-memory `useState`. No router dependency
@@ -1433,6 +1434,7 @@ const GAME_TABS: [string, [Tab, string][]][] = [
   ['SHANKPIT', [['shankpit', 'Levels'], ['shankpit-ai-opponents', 'AI Opponents'], ['shankpit-materials', 'Materials'], ['shankpit-widgets', 'Widgets']]],
   ['DEADWEIGHT', [['deadweight-ai-opponents', 'AI Opponents']]],
   ['D2', [['d2-ai-opponents', 'AI Opponents']]],
+  ['GFD', [['gfd-ai-opponents', 'AI Opponents']]],
   ['AI', [['training', 'Training']]],
 ]
 
@@ -1537,6 +1539,10 @@ export default function App() {
       ) : tab === 'd2-ai-opponents' ? (
         <div className="layout-single">
           <D2AiOpponents />
+        </div>
+      ) : tab === 'gfd-ai-opponents' ? (
+        <div className="layout-single">
+          <GfdAiOpponents />
         </div>
       ) : tab === 'training' ? (
         <div className="layout-single">

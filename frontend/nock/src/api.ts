@@ -1379,6 +1379,7 @@ export type GameCheckpointsApi = ReturnType<typeof gameCheckpoints>
 
 export const deadweightCheckpoints = gameCheckpoints('deadweight')
 export const d2Checkpoints = gameCheckpoints('d2')
+export const gfdCheckpoints = gameCheckpoints('gfd')
 
 // ---------------------------------------------------------------------------------------------
 // Video editor (founder real-time, 2026-09-27: "blue ocean we need a nock video editor that can
