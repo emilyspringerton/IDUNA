@@ -52,6 +52,19 @@ class FlagMappingTest(unittest.TestCase):
                      "--registry-url https://iduna.example", "--source-location colab-job-9", "--resume-from-registry"):
             self.assertIn(part, joined)
 
+    def test_gfd_maps_config_and_runs_its_league(self):
+        a = cw.ADAPTERS["gfd"]
+        self.assertEqual((a.repo, a.branch, a.workdir), ("GoblinFoxDragon", "master", "training"))
+        cmd = a.command({"id": 7, "seed": 2, "config": {"generations": 4, "max_steps": 800, "dry_run": True}}, "TOKEN", "https://x")
+        self.assertIn("gfd_train.py", cmd)
+        joined = " ".join(cmd)
+        for part in ("--generations 4", "--max-steps 800", "--dry-run", "--seed 2", "--agent-secret TOKEN",
+                     "--registry-url https://x", "--source-location colab-job-7", "--resume-from-registry"):
+            self.assertIn(part, joined)
+        self.assertEqual(a.gen_re.search("gen 12 MAIN vs heuristic 0.83").group(1), "12")
+        with self.assertRaises(cw.JobConfigError):
+            a.command({"id": 1, "config": {"total_timesteps": 5}}, "T", "https://x")
+
     def test_shankpit_uses_its_own_agent_name(self):
         cmd = cw.ShankpitAdapter().command({"id": 2, "config": {"total_timesteps": 1000}}, "TOKEN", "https://x")
         self.assertEqual(cmd[cmd.index("--registry-agent-name") + 1], "SHANKPIT-RL")

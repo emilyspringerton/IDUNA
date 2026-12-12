@@ -3,7 +3,7 @@
 scripts/colab_worker.py -- the one Colab cell that works IDUNA's AI training queue (SHANKPIT Dec 9 plan, section 13).
 
 Paste this whole file into one Colab cell and run it. It asks for:
-  * the training token (NOCK -> AI -> Training -> "Mint training token"; 48 hours, all three games), and
+  * the training token (NOCK -> AI -> Training -> "Mint training token"; 48 hours, every training game), and
   * a GitHub token with repo read scope, because the game repos are private and must be cloned.
 
 Then it loops: claim the oldest queued run from IDUNA (POST /api/v1/training/worker/claim), clone or update
@@ -26,6 +26,8 @@ keys are accepted; an unknown key fails the run instead of being passed through 
   brawlpit  BRAWLPIT/scripts/rl_train_packet.py   total_timesteps, save_freq, num_envs, ent_coef, device, level
   shankpit  SHANKPIT/scripts/rl_train_packet.py   total_timesteps, save_freq, max_episode_steps, heuristic_opponents
   d2        DEADWEIGHT_2/training/d2_train.py     generations, timesteps, save_freq, episodes, ent_coef, dry_run (+ seed)
+  gfd       GoblinFoxDragon/training/gfd_train.py generations, timesteps, save_freq, episodes, eval_episodes, max_steps, ent_coef,
+                                                  dry_run (+ seed); the build installs Go when the runtime has none
 
 Environment overrides: IDUNA_BASE_URL (default https://okemily.com), IDUNA_TRAINING_TOKEN, GITHUB_TOKEN,
 TRAINING_GAMES (comma list; default all), TRAINING_WORK_DIR (default /content or the current directory),
@@ -202,7 +204,46 @@ class D2Adapter(Adapter):
                 "--source-location", f"colab-job-{job['id']}", "--resume-from-registry"]
 
 
-ADAPTERS = {"brawlpit": BrawlpitAdapter(), "shankpit": ShankpitAdapter(), "d2": D2Adapter()}
+def _ensure_go(work_dir):
+    """Colab has no Go. Install the current stable release under work_dir (no root needed) and put it on PATH."""
+    if subprocess.run(["sh", "-c", "command -v go"], capture_output=True).returncode == 0:
+        return
+    root = os.path.join(work_dir, "go-toolchain")
+    gobin = os.path.join(root, "go", "bin")
+    if not os.path.exists(os.path.join(gobin, "go")):
+        req = urllib.request.Request("https://go.dev/dl/?mode=json", headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            version = json.loads(resp.read().decode())[0]["version"]
+        os.makedirs(root, exist_ok=True)
+        tgz = os.path.join(root, "go.tgz")
+        _run(["curl", "-fsSL", "-o", tgz, f"https://go.dev/dl/{version}.linux-amd64.tar.gz"])
+        _run(["tar", "-C", root, "-xzf", tgz])
+        os.remove(tgz)
+    os.environ["PATH"] = gobin + os.pathsep + os.environ.get("PATH", "")
+
+
+class GfdAdapter(Adapter):
+    repo, branch, workdir = "GoblinFoxDragon", "master", "training"
+    gen_re = re.compile(r"^gen (\d+)\b")
+    allowed = {
+        "generations": ("--generations", int), "timesteps": ("--timesteps", int), "save_freq": ("--save-freq", int),
+        "episodes": ("--episodes", int), "eval_episodes": ("--eval-episodes", int), "max_steps": ("--max-steps", int),
+        "ent_coef": ("--ent-coef", float), "dry_run": ("--dry-run", bool),
+    }
+
+    def build(self, repo_dir):
+        _ensure_go(os.path.dirname(os.path.abspath(repo_dir)))
+        _run(["bash", "training/build.sh"], cwd=repo_dir)
+        _run([sys.executable, "-m", "pip", "install", "-q", "numpy", "gymnasium", "sb3-contrib"])
+
+    def command(self, job, token, base_url):
+        return [sys.executable, "-u", "gfd_train.py", *_flags(job.get("config") or {}, self.allowed),
+                "--seed", str(int(job.get("seed") or 0)), "--league-dir", "league_data",
+                "--registry-url", base_url, "--agent-secret", token,
+                "--source-location", f"colab-job-{job['id']}", "--resume-from-registry"]
+
+
+ADAPTERS = {"brawlpit": BrawlpitAdapter(), "shankpit": ShankpitAdapter(), "d2": D2Adapter(), "gfd": GfdAdapter()}
 
 
 # --- running one job ------------------------------------------------------------------------------------------
