@@ -47,7 +47,7 @@ const TABS = [
   'Texture Library', 'Animations', 'Robots', 'Door Scripts', 'Projects (layer editor)',
   'BRAWLPIT Levels', 'BRAWLPIT AI Opponents', 'SHANKPIT Levels', 'SHANKPIT AI Opponents',
   'SHANKPIT Materials', 'SHANKPIT Widgets', 'DEADWEIGHT AI Opponents', 'Sprays',
-  'MIXFORGE EDITOR', 'Sounds', 'Booth', 'Code',
+  'MIXFORGE EDITOR', 'Sounds', 'Booth', 'Code', 'Training',
 ]
 
 async function runPass(launchArgs, shotSuffix) {
