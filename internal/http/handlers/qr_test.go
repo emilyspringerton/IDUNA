@@ -250,7 +250,8 @@ func TestQRRedirect_RealRedirectAndHitCount(t *testing.T) {
 	// hit_count increments fire-and-forget in a goroutine -- poll briefly for it rather than
 	// asserting instantly, matching how the handler itself is documented to behave.
 	var hitCount int64
-	for i := 0; i < 50; i++ {
+	// Up to 5 s: 500 ms was too short when the whole suite loads a small (2-core) box.
+	for i := 0; i < 500; i++ {
 		_ = db.QueryRow(`SELECT hit_count FROM qr_codes WHERE slug = 'redirect-me'`).Scan(&hitCount)
 		if hitCount > 0 {
 			break

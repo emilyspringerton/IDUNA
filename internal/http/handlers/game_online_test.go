@@ -226,6 +226,7 @@ func TestGuestFlow_RegisterLoginVerifyMatchStats(t *testing.T) {
 // guest response. Only 3 iterations -- comfortably under the per-IP signup cap
 // (game_signup_log, maxSignupsPerIPPerDay/24h) so a real 429 never gets in this test's way.
 func TestGuest_EmptyNameAutoGeneratesLoreName(t *testing.T) {
+	inGrandfatherWindow(t)
 	e := newGameEnv(t)
 	seen := map[string]bool{}
 	for i := 0; i < 3; i++ {
@@ -630,6 +631,7 @@ func TestRedeem_PasteTolerant_DashlessAndWhitespace(t *testing.T) {
 }
 
 func TestRedeem_RefillCodeAddsToExistingBalance(t *testing.T) {
+	inGrandfatherWindow(t)
 	e := newGameEnv(t)
 	_, _, tok := e.register(t, "deadweight", "Ada")
 	seedClaimCode(t, e.db, "START-10TIX-XXXXX-YYYYY-ZZZZZ", "deadweight", 10, 0)
@@ -812,6 +814,7 @@ func TestAccountState_DerivedFromCredentialsNotAColumn(t *testing.T) {
 }
 
 func TestGuestUpgrade_SamePlayerIDCarriesOverTicketsAndStats(t *testing.T) {
+	inGrandfatherWindow(t)
 	e := newGameEnv(t)
 	pid, _, tok := e.register(t, "deadweight", "Ada")
 	var registeredAtBefore string
@@ -1186,6 +1189,7 @@ func draftRunStartReq(e *gameEnv, t *testing.T, tok string) (int, map[string]any
 }
 
 func TestUncappedDraftRun_ConsumesOneTicketThenResumesFree(t *testing.T) {
+	inGrandfatherWindow(t)
 	e := newGameEnv(t)
 	pid, _, tok := e.register(t, "deadweight", "Ada") // 25 tickets (tier_alpha)
 
@@ -1230,6 +1234,7 @@ func TestUncappedDraftRun_InsufficientTicketsRefused(t *testing.T) {
 }
 
 func TestUncappedDraftRun_NoWinCapEndsStrictlyAtThreeLosses(t *testing.T) {
+	inGrandfatherWindow(t)
 	e := newGameEnv(t)
 	pid0, _, tok0 := e.register(t, "deadweight", "Ada")
 	pid1, _, _ := e.register(t, "deadweight", "Bob")
@@ -1300,6 +1305,7 @@ func TestUncappedDraftRun_NoWinCapEndsStrictlyAtThreeLosses(t *testing.T) {
 // endpoint (an external test package can't reach the unexported draftRunReward directly, and
 // going through the real HTTP path is the stronger check anyway).
 func TestDraftRunReward_MatchesFounderTable(t *testing.T) {
+	inGrandfatherWindow(t)
 	cases := []struct{ wins, want int }{
 		{0, 0}, {5, 0}, {6, 1}, {9, 1}, {10, 3}, {14, 3}, {15, 8}, {19, 8}, {20, 13}, {24, 13}, {25, 18},
 	}
@@ -1324,6 +1330,15 @@ func TestDraftRunReward_MatchesFounderTable(t *testing.T) {
 				t.Fatalf("wins=%d win %d: report %d %s", c.wins, i, code, raw)
 			}
 		}
+		if c.wins == 0 {
+			// A 0-win/0-loss abort is a never-played run and refunds the entry ticket (40a3d56);
+			// the table's 0-win band means "played and lost without a win", so record one loss.
+			matchID++
+			body := map[string]any{"match_id": matchID, "seed": matchID, "seat0_player_id": seat0, "seat1_player_id": pidBot, "winner": 1, "rounds": 5, "reason": "hull", "mode": 2}
+			if code, _, raw := e.do("POST", "/api/v1/games/deadweight/match-result", serverTok, body); code != 200 {
+				t.Fatalf("wins=0 loss: report %d %s", code, raw)
+			}
+		}
 		code, m, raw := e.do("POST", "/api/v1/games/deadweight/draft-run/abort", tok, nil)
 		if code != 200 {
 			t.Fatalf("wins=%d: abort %d %s", c.wins, code, raw)
@@ -1338,6 +1353,7 @@ func TestDraftRunReward_MatchesFounderTable(t *testing.T) {
 // saved -> boot-time resume reads it back -> voluntary Abort & Extract cashes out early, before
 // the 3rd loss, at whatever win count the run holds).
 func TestDraftRun_SaveDeckStateAndAbort(t *testing.T) {
+	inGrandfatherWindow(t)
 	e := newGameEnv(t)
 	pid, _, tok := e.register(t, "deadweight", "Ada") // 25 tickets (tier_alpha)
 
@@ -1450,4 +1466,12 @@ func TestGuestLinkSSO_UpgradesGuestInPlace(t *testing.T) {
 	if code, _, raw := e.do("POST", "/api/v1/games/deadweight/guest-link-sso", otherTok, map[string]string{"sso_token": sso.Token}); code != 409 {
 		t.Fatalf("second link should be 409, got %d %s", code, raw)
 	}
+}
+
+// inGrandfatherWindow moves grandfatherCutoff a year past now for one test, so register() still
+// grants the Protofounder 25-ticket cap. These tests were written while every new account got 25;
+// once the real cutoff (2026-09-30) passed they began failing on the date alone.
+func inGrandfatherWindow(t *testing.T) {
+	t.Helper()
+	t.Cleanup(handlers.SetGrandfatherCutoffForTest(time.Now().AddDate(1, 0, 0)))
 }
