@@ -68,8 +68,11 @@ class Iduna:
         self.token = token
 
     def _post(self, path, body):
+        return self._call(path, "POST", json.dumps(body).encode())
+
+    def _call(self, path, method, data=None):
         req = urllib.request.Request(
-            self.base_url + path, data=json.dumps(body).encode(), method="POST",
+            self.base_url + path, data=data, method=method,
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.token, "User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
@@ -79,6 +82,10 @@ class Iduna:
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:300]
             raise RuntimeError(f"IDUNA {path}: HTTP {e.code}: {detail}") from None
+
+    def whoami(self):
+        """The token's id and expiry, and the games this IDUNA trains."""
+        return self._call("/api/v1/training/worker/whoami", "GET")
 
     def claim(self, games, worker):
         return self._post("/api/v1/training/worker/claim", {"games": games, "worker": worker})
@@ -329,10 +336,27 @@ def run_job(iduna, job, adapter, token, base_url, repo_dir, commit="", heartbeat
                         state["generation"], metrics())
 
 
+def served_games(iduna, games):
+    """The games in `games` that this IDUNA also trains. A worker can be newer than the IDUNA it works (it knows a game the server
+    doesn't have yet); claiming an unknown game is refused outright, so leave those out and say so instead of failing every claim."""
+    who = iduna.whoami() or {}
+    server = [g["slug"] if isinstance(g, dict) else g for g in who.get("games") or []]
+    if who.get("expires_at"):
+        print(f"Training token OK, expires {who['expires_at']}.", flush=True)
+    skipped = [g for g in games if g not in server]
+    if skipped:
+        print(f"This IDUNA does not train {', '.join(skipped)} yet; skipping. It trains: {', '.join(server) or 'nothing'}.", flush=True)
+    return [g for g in games if g in server]
+
+
 def work(iduna, token, github_token, games, work_dir, once=False, base_url=IDUNA_BASE_URL, adapters=None):
     adapters = adapters or ADAPTERS
     worker = f"colab@{socket.gethostname()}"
-    print(f"Working IDUNA's training queue at {base_url} for {', '.join(games)} as {worker}.", flush=True)
+    games = served_games(iduna, games)
+    if not games:
+        raise SystemExit("Nothing to work: none of this worker's games are trained by this IDUNA.")
+    print(f"Working IDUNA's training queue at {base_url} for {', '.join(games)} as {worker}. "
+          f"Waiting for a run: request one in NOCK -> AI -> Training (checked every {POLL_SECONDS} s).", flush=True)
     while True:
         job = iduna.claim(games, worker)
         if job is None:

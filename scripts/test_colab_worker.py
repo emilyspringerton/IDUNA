@@ -52,6 +52,25 @@ class FlagMappingTest(unittest.TestCase):
                      "--registry-url https://iduna.example", "--source-location colab-job-9", "--resume-from-registry"):
             self.assertIn(part, joined)
 
+    def test_games_the_server_does_not_train_are_skipped_not_claimed(self):
+        class Who:
+            def __init__(self, games):
+                self.games, self.claims = games, []
+
+            def whoami(self):
+                return {"token_id": "t", "games": [{"slug": g} for g in self.games], "expires_at": "2026-12-14T00:00:00Z"}
+
+            def claim(self, games, worker):
+                self.claims.append(list(games))
+                return None
+
+        old_server = Who(["brawlpit", "shankpit", "d2"])  # deployed before gfd existed
+        self.assertEqual(cw.served_games(old_server, ["brawlpit", "shankpit", "d2", "gfd"]), ["brawlpit", "shankpit", "d2"])
+        cw.work(old_server, "T", "G", ["d2", "gfd"], ".", once=True)
+        self.assertEqual(old_server.claims, [["d2"]])
+        with self.assertRaises(SystemExit):
+            cw.work(Who(["brawlpit"]), "T", "G", ["gfd"], ".", once=True)
+
     def test_gfd_maps_config_and_runs_its_league(self):
         a = cw.ADAPTERS["gfd"]
         self.assertEqual((a.repo, a.branch, a.workdir), ("GoblinFoxDragon", "master", "training"))
