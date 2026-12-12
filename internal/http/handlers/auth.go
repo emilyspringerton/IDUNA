@@ -185,6 +185,12 @@ type AgentAuthHandler struct {
 	Store    store.IAMStore
 	Issuer   string
 	EventLog userlog.EventLog // optional (S226-02); nil skips event emission entirely
+	// Training, when set, lets a live AI training token stand in for agent_secret: the exchange answers
+	// with that same token (no new scope, no longer life), so every trainer's existing authenticate()
+	// call works unchanged with the training token as its one secret.
+	Training interface {
+		CheckTrainingToken(ctx context.Context, claims map[string]any) error
+	}
 }
 
 func (h *AgentAuthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +208,21 @@ func (h *AgentAuthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"message": "agent_name and agent_secret are required",
 		})
 		return
+	}
+
+	if h.Training != nil {
+		if claims, err := jwt.VerifyTraining(h.Keys, body.AgentSecret); err == nil && h.Training.CheckTrainingToken(r.Context(), claims) == nil {
+			exp, _ := claims["exp"].(float64)
+			remaining := int64(exp) - time.Now().Unix()
+			tokenID, _ := claims["training_token"].(string)
+			emitAuthEvent(r.Context(), h.EventLog, "iduna:auth.training_token.exchange", "iduna-auth", map[string]any{
+				"agent_name": body.AgentName, "token_id": tokenID,
+			})
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success": true, "token_type": "Bearer", "access_token": body.AgentSecret, "expires_in": remaining,
+			})
+			return
+		}
 	}
 
 	agent, err := h.Store.AuthenticateAgent(r.Context(), body.AgentName, body.AgentSecret)

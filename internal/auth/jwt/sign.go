@@ -47,8 +47,63 @@ func Sign(k *Keys, claims map[string]any) (string, error) {
 	return sigInput + "." + sigEnc, nil
 }
 
+// TrainingAudience is the "aud" of an AI training token (internal/training): a 48-hour credential that
+// may push checkpoints and work the training job queue, and nothing else. Verify refuses it, so every
+// existing route -- the admin back office, the IAM, player data, token refresh -- rejects one without
+// having to know about it; only VerifyTraining, used by the few training routes, accepts it.
+const TrainingAudience = "iduna-training"
+
+// ErrTrainingToken is returned by Verify for a training token.
+var ErrTrainingToken = errors.New("jwt: training token is not accepted here")
+
 // Verify parses and verifies an ES256 JWT. Returns the claims map or an error.
+// A training token (aud TrainingAudience) is refused; see VerifyTraining.
 func Verify(k *Keys, tokenStr string) (map[string]any, error) {
+	claims, err := verify(k, tokenStr)
+	if err != nil {
+		return nil, err
+	}
+	if HasAudience(claims, TrainingAudience) {
+		return nil, ErrTrainingToken
+	}
+	return claims, nil
+}
+
+// VerifyTraining verifies a training token: a valid ES256 JWT whose aud is TrainingAudience. Any other
+// token is refused. The caller must still check the token's row (revocation) -- see internal/training.
+func VerifyTraining(k *Keys, tokenStr string) (map[string]any, error) {
+	claims, err := verify(k, tokenStr)
+	if err != nil {
+		return nil, err
+	}
+	if !HasAudience(claims, TrainingAudience) {
+		return nil, errors.New("jwt: not a training token")
+	}
+	return claims, nil
+}
+
+// HasAudience reports whether claims' "aud" (a string or a list) contains want.
+func HasAudience(claims map[string]any, want string) bool {
+	switch a := claims["aud"].(type) {
+	case string:
+		return a == want
+	case []any:
+		for _, v := range a {
+			if s, _ := v.(string); s == want {
+				return true
+			}
+		}
+	case []string:
+		for _, s := range a {
+			if s == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func verify(k *Keys, tokenStr string) (map[string]any, error) {
 	parts := strings.Split(tokenStr, ".")
 	if len(parts) != 3 {
 		return nil, errors.New("jwt: malformed token")

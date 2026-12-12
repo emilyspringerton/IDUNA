@@ -276,9 +276,11 @@ func writeForbidden(w http.ResponseWriter) {
 
 // isNonIdentityToken reports claims that are a narrow, purpose-bound token and never a general IDUNA
 // identity: a WOTAN club-context token (aud "wotan-club"), a tracker upload token (aud "hs-live-upload",
-// minted from a sign-in or an upload key) or an OAuth flow-state cookie (aud "iduna-oauth-state").
+// minted from a sign-in or an upload key), an OAuth flow-state cookie (aud "iduna-oauth-state") or an AI
+// training token (aud "iduna-training"; jwt.Verify already refuses that one, this is belt and braces).
 func isNonIdentityToken(claims map[string]any) bool {
-	return isClubContextToken(claims) || hasAud(claims, "hs-live-upload") || hasAud(claims, "iduna-oauth-state")
+	return isClubContextToken(claims) || hasAud(claims, "hs-live-upload") || hasAud(claims, "iduna-oauth-state") ||
+		IsTrainingToken(claims)
 }
 
 func hasAud(claims map[string]any, want string) bool {

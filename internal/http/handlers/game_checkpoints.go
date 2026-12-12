@@ -16,6 +16,7 @@ import (
 	"iduna/internal/games"
 	"iduna/internal/http/middleware"
 	"iduna/internal/modelgit"
+	"iduna/internal/training"
 	"iduna/internal/userlog"
 
 	"database/sql"
@@ -32,6 +33,8 @@ type GameCheckpointsRouter struct {
 	// entry (or a nil map) gets a zero-value modelgit.Syncer -- RepoDir empty is a real no-op,
 	// not an error, same as every other real store this package constructs.
 	ModelGitRepoDirs map[string]string
+	// Training, when set, lets a live training token push (and its pushes are logged against it).
+	Training *training.Store
 
 	once   sync.Once
 	gated  map[string]http.Handler
@@ -65,7 +68,12 @@ func (h *GameCheckpointsRouter) init() {
 			EventLog: h.EventLog,
 		}
 		h.public[slug] = inner
-		h.gated[slug] = middleware.RequireAuth(h.Keys)(middleware.RequirePermission(cfg.CheckpointsWritePerm)(inner))
+		var tc middleware.TrainingTokenChecker
+		if h.Training != nil {
+			tc = h.Training
+		}
+		h.gated[slug] = middleware.RequireAuthOrTrainingToken(h.Keys, tc)(middleware.RequirePermission(cfg.CheckpointsWritePerm)(
+			&TrainingPushLog{Store: h.Training, Game: slug, Next: inner, EventLog: h.EventLog}))
 	}
 }
 

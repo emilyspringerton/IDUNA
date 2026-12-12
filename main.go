@@ -37,6 +37,7 @@ import (
 	"iduna/internal/tenantprovision"
 	"iduna/internal/tyler"
 	"iduna/internal/userlog"
+	"iduna/internal/training"
 	"iduna/internal/util"
 	"iduna/internal/vault"
 )
@@ -120,10 +121,13 @@ func main() {
 		Store:              iamStore,
 		Issuer:             issuer,
 	}
+	// AI training (SHANKPIT Dec 9 plan, section 13): job queue + 48-hour training tokens (internal/training).
+	trainingStore := &training.Store{DB: db}
 	agentAuthH := &handlers.AgentAuthHandler{
-		Keys:   keys,
-		Store:  iamStore,
-		Issuer: issuer,
+		Keys:     keys,
+		Store:    iamStore,
+		Issuer:   issuer,
+		Training: trainingStore,
 	}
 	meH := &handlers.MeHandler{
 		Store:     iamStore,
@@ -971,9 +975,9 @@ func main() {
 	// (migrations/truestore/202609131400_brawlpit_rl_checkpoints.sql's own new BRAWLPIT-RL agent).
 	brawlpitModelGitSyncer := modelGitSyncer("brawlpit", "/home/fatbaby/BRAWLPIT")
 	brawlpitCheckpointsHInner := &handlers.BrawlpitCheckpointsHandler{Store: &brawlpit.CheckpointStore{DB: db, BlobDir: "./var/brawlpit-checkpoints", GitSync: brawlpitModelGitSyncer}}
-	brawlpitCheckpointsH := middleware.RequireAuth(keys)(
+	brawlpitCheckpointsH := middleware.RequireAuthOrTrainingToken(keys, trainingStore)(
 		middleware.RequirePermission("brawlpit.checkpoints.write")(
-			brawlpitCheckpointsHInner,
+			&handlers.TrainingPushLog{Store: trainingStore, Game: "brawlpit", Next: brawlpitCheckpointsHInner},
 		),
 	)
 	// The auth+permission wrapper above would incorrectly gate the public list/download GETs too
@@ -1035,9 +1039,9 @@ func main() {
 	// for the full public-vs-gated split rationale; internal/shankpit/checkpoint_store.go's own
 	// doc comment for what's deliberately scoped down from BRAWLPIT's final registry).
 	shankpitCheckpointsHInner := &handlers.ShankpitCheckpointsHandler{Store: &shankpit.CheckpointStore{DB: db, BlobDir: "./var/shankpit-checkpoints", GitSync: modelGitSyncer("shankpit", "/home/fatbaby/SHANKPIT")}}
-	shankpitCheckpointsH := middleware.RequireAuth(keys)(
+	shankpitCheckpointsH := middleware.RequireAuthOrTrainingToken(keys, trainingStore)(
 		middleware.RequirePermission("shankpit.checkpoints.write")(
-			shankpitCheckpointsHInner,
+			&handlers.TrainingPushLog{Store: trainingStore, Game: "shankpit", Next: shankpitCheckpointsHInner},
 		),
 	)
 	shankpitCheckpointsPublicH := &handlers.ShankpitCheckpointsHandler{Store: &shankpit.CheckpointStore{DB: db, BlobDir: "./var/shankpit-checkpoints"}}
@@ -1401,7 +1405,24 @@ func main() {
 	// own doc comment.
 	mux.Handle("/play/big_o", &handlers.GameSignupPageHandler{Game: "big_o", Title: "BIG_O", Tagline: "A SHANKPIT Story — account creation"})
 	mux.Handle("/play/brawlpit", &handlers.GameSignupPageHandler{Game: "brawlpit", Title: "BRAWLPIT", Tagline: "Account creation"})
-	mux.Handle("/api/v1/game-checkpoints/", &handlers.GameCheckpointsRouter{DB: db, Keys: keys, EventLog: unifiedLog,
+	// AI training job queue: NOCK tab (iduna.admin; jobs + tokens), agent API (training.jobs.admin; jobs
+	// only), and the worker routes, which only a live training token can reach.
+	mux.Handle("/admin/nock/api/training/", middleware.RequireCookieAuth(keys, iamStore, "/admin/login", handlers.AdminSessionTTL)(
+		middleware.RequirePermission("iduna.admin")(
+			&handlers.TrainingAdminHandler{Store: trainingStore, Keys: keys, Issuer: issuer, Prefix: "/admin/nock/api/training", AllowTokens: true, EventLog: unifiedLog},
+		),
+	))
+	mux.Handle("/api/v1/training/worker/", middleware.RequireTrainingToken(keys, trainingStore)(
+		middleware.RequirePermission(training.WorkPerm)(
+			&handlers.TrainingWorkerHandler{Store: trainingStore, Prefix: "/api/v1/training/worker", EventLog: unifiedLog},
+		),
+	))
+	mux.Handle("/api/v1/training/", middleware.RequireAuth(keys)(
+		middleware.RequirePermission(training.AdminPerm)(
+			&handlers.TrainingAdminHandler{Store: trainingStore, Prefix: "/api/v1/training", EventLog: unifiedLog},
+		),
+	))
+	mux.Handle("/api/v1/game-checkpoints/", &handlers.GameCheckpointsRouter{DB: db, Keys: keys, EventLog: unifiedLog, Training: trainingStore,
 		ModelGitRepoDirs: map[string]string{
 			// Only deadweight has a real CheckpointBlobDir configured in games.Registry today --
 			// big_o's own entry has none (no server exists yet to upload checkpoints at all), so
