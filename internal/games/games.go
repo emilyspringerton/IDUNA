@@ -123,6 +123,14 @@ var Registry = map[string]Config{
 		// steam-login 404s for this game until it's set.
 		SteamAppID: os.Getenv("D2_STEAM_APPID"),
 	},
+	// GoblinFoxDragon's bot league (GoblinFoxDragon/training, SHANKPIT Dec 9 plan section 14, 2026-12-12): only the checkpoint
+	// registry. No PlayPerm: GFD players sign in with their IDUNA account on the MUD itself, so the player-account routes
+	// (/api/v1/games/gfd/...) answer 404 for it (game_online.go). The duel ladder's match reporting (plan 14b) adds its perms here.
+	"gfd": {
+		Slug:                 "gfd",
+		CheckpointsWritePerm: "gfd.checkpoints.write",
+		CheckpointBlobDir:    "./var/gfd-checkpoints",
+	},
 	// S513, founder real-time, 2026-09-29: "mixforge add a record button that works on the
 	// client side it lets you record the mix and then you can download it or save it to your
 	// IDUNA sso account." MIXFORGE (web/dj.html, web/multiplayer.html) had no player identity

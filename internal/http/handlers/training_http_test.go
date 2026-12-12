@@ -55,7 +55,10 @@ func newTrainingServer(t *testing.T) *trainingServer {
 			&handlers.TrainingAdminHandler{Store: ts, Prefix: "/api/v1/training"},
 		)))
 	mux.Handle("/api/v1/game-checkpoints/", &handlers.GameCheckpointsRouter{DB: db, Keys: keys, Training: ts,
-		Games: map[string]games.Config{"d2": {Slug: "d2", CheckpointsWritePerm: "d2.checkpoints.write", CheckpointBlobDir: t.TempDir()}}})
+		Games: map[string]games.Config{
+			"d2":  {Slug: "d2", CheckpointsWritePerm: "d2.checkpoints.write", CheckpointBlobDir: t.TempDir()},
+			"gfd": {Slug: "gfd", CheckpointsWritePerm: games.Registry["gfd"].CheckpointsWritePerm, CheckpointBlobDir: t.TempDir()},
+		}})
 	mux.Handle("/api/v1/auth/agent", &handlers.AgentAuthHandler{Keys: keys, Store: refusingAgentStore{&stubApplesStore{}}, Training: ts})
 	mux.Handle("/api/v1/users/me", middleware.RequireAuth(keys)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -104,6 +107,11 @@ func (s *trainingServer) mint(t *testing.T) (id, token string) {
 
 func (s *trainingServer) pushCheckpoint(t *testing.T, bearer string) (int, map[string]any) {
 	t.Helper()
+	return s.pushCheckpointTo(t, bearer, "d2")
+}
+
+func (s *trainingServer) pushCheckpointTo(t *testing.T, bearer, game string) (int, map[string]any) {
+	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	_ = mw.WriteField("role", "main")
@@ -113,7 +121,7 @@ func (s *trainingServer) pushCheckpoint(t *testing.T, bearer string) (int, map[s
 	fw, _ := mw.CreateFormFile("file", "main_g3.zip")
 	_, _ = fw.Write([]byte("weights"))
 	_ = mw.Close()
-	req, _ := http.NewRequest("POST", s.srv.URL+"/api/v1/game-checkpoints/d2", &buf)
+	req, _ := http.NewRequest("POST", s.srv.URL+"/api/v1/game-checkpoints/"+game, &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	resp, err := http.DefaultClient.Do(req)
@@ -233,4 +241,22 @@ type refusingAgentStore struct{ *stubApplesStore }
 
 func (refusingAgentStore) AuthenticateAgent(context.Context, string, string) (*auth.Agent, error) {
 	return nil, errors.New("invalid agent credentials")
+}
+
+// GoblinFoxDragon's league (GoblinFoxDragon/training): gfd is a training game, its registry takes a training token's push,
+// and a gfd run is claimed like any other.
+func TestTrainingHTTP_GFDLeague(t *testing.T) {
+	s := newTrainingServer(t)
+	resp, job := s.do(t, "POST", "/admin/nock/api/training/jobs", s.admin, map[string]any{"game": "gfd", "config": map[string]any{"generations": 2}})
+	if resp.StatusCode != http.StatusCreated || job["game"] != "gfd" {
+		t.Fatalf("request gfd run: %d %v", resp.StatusCode, job)
+	}
+	_, tok := s.mint(t)
+	resp, claimed := s.do(t, "POST", "/api/v1/training/worker/claim", tok, map[string]any{"worker": "colab-test", "games": []string{"gfd"}})
+	if resp.StatusCode != http.StatusOK || claimed["game"] != "gfd" {
+		t.Fatalf("claim gfd: %d %v", resp.StatusCode, claimed)
+	}
+	if code, ck := s.pushCheckpointTo(t, tok, "gfd"); code != http.StatusCreated {
+		t.Fatalf("push gfd checkpoint with a training token: %d %v", code, ck)
+	}
 }

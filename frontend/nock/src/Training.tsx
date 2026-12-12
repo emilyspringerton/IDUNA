@@ -84,6 +84,7 @@ const CONFIG_DEFAULTS: Record<string, Record<string, unknown>> = {
   brawlpit: { total_timesteps: 200000, save_freq: 20000 },
   shankpit: { total_timesteps: 409600, save_freq: 20000, max_episode_steps: 1000 },
   d2: { generations: 50, timesteps: 4096, save_freq: 5 },
+  gfd: { generations: 50, timesteps: 8192, save_freq: 5 },
 }
 
 const STATUS_CLASS: Record<Job['status'], string> = {
@@ -191,7 +192,7 @@ export default function Training() {
       <section className="card bg-base-200 p-4 mb-4">
         <h3 className="font-bold mb-2">Training token</h3>
         <p className="hint">
-          One token, 48 hours, all three games. It can push checkpoints and work this queue, nothing else: not the back office, the
+          One token, 48 hours, every training game. It can push checkpoints and work this queue, nothing else: not the back office, the
           IAM or player data. Paste it into the Colab worker cell as its one secret. Every push is logged against it; revoke stops it
           at once.
         </p>

@@ -73,7 +73,7 @@ func (h *GameOnlineHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg, ok := h.games()[parts[0]]
-	if !ok {
+	if !ok || cfg.PlayPerm == "" { // a registry-only game (gfd) has no player accounts here
 		mmoWriteError(w, http.StatusNotFound, "unknown game")
 		return
 	}

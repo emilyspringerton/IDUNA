@@ -1475,3 +1475,17 @@ func inGrandfatherWindow(t *testing.T) {
 	t.Helper()
 	t.Cleanup(handlers.SetGrandfatherCutoffForTest(time.Now().AddDate(1, 0, 0)))
 }
+
+// A registry-only game (gfd: a checkpoint registry, no PlayPerm) has no player accounts: every player route is 404, so no
+// guest token with an empty permission can ever be minted for it.
+func TestGameOnline_RegistryOnlyGameHasNoPlayerRoutes(t *testing.T) {
+	e := newGameEnv(t)
+	if games.Registry["gfd"].PlayPerm != "" {
+		t.Skip("gfd has player accounts now")
+	}
+	for _, path := range []string{"/api/v1/games/gfd/guest-register", "/api/v1/games/gfd/guest-login", "/api/v1/games/gfd/steam-login"} {
+		if c, _, raw := e.do("POST", path, "", map[string]string{"display_name": "x"}); c != 404 {
+			t.Errorf("%s: %d %s", path, c, raw)
+		}
+	}
+}

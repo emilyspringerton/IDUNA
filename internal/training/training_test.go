@@ -57,7 +57,7 @@ func TestMintedTokenIsATrainingTokenAndCarriesOnlyTrainingPermissions(t *testing
 	claims, err := jwt.VerifyTraining(keys, raw)
 	must(t, err)
 	perms, _ := claims["permissions"].([]any)
-	want := map[string]bool{"brawlpit.checkpoints.write": true, "shankpit.checkpoints.write": true, "d2.checkpoints.write": true, "training.jobs.work": true}
+	want := map[string]bool{"brawlpit.checkpoints.write": true, "shankpit.checkpoints.write": true, "d2.checkpoints.write": true, "gfd.checkpoints.write": true, "training.jobs.work": true}
 	if len(perms) != len(want) {
 		t.Fatalf("permissions = %v", perms)
 	}

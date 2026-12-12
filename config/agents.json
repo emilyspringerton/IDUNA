@@ -263,6 +263,15 @@
       ]
     },
     {
+      "id": "00000003-0000-4000-8000-000000000021",
+      "name": "GFD-RL",
+      "type": "game_bot_agent",
+      "description": "GoblinFoxDragon training league (GoblinFoxDragon/training, any location) -- uploads bot-league policy checkpoints to /api/v1/game-checkpoints/gfd. Same pattern as D2-RL. 2026-12-12.",
+      "permissions": [
+        "gfd.checkpoints.write"
+      ]
+    },
+    {
       "id": "00000003-0000-4000-8000-00000000001f",
       "name": "EMILY-COLLECTIONS-READER",
       "type": "llm_agent",

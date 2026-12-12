@@ -40,6 +40,7 @@ var Games = []Game{
 	{Slug: "brawlpit", CheckpointsWritePerm: "brawlpit.checkpoints.write"},
 	{Slug: "shankpit", CheckpointsWritePerm: "shankpit.checkpoints.write"},
 	{Slug: "d2", CheckpointsWritePerm: "d2.checkpoints.write"},
+	{Slug: "gfd", CheckpointsWritePerm: "gfd.checkpoints.write"},
 }
 
 const (
