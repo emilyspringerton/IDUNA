@@ -1466,11 +1466,21 @@ func main() {
 	mux.Handle("/api/v1/auth/email/register", playerEmailAuthH)
 	mux.Handle("/api/v1/auth/email/login", playerEmailAuthH)
 
+	// Copy-paste sign-in codes (founder real-time 2026-12-15: games on itch.io, which cannot do the redirect SSO flow): sign in on
+	// /api/v1/auth/link, copy a one-time code into the game, which redeems it for the same generic SSO token (link_codes.go).
+	linkCodesH := &handlers.LinkCodeHandler{DB: db, Keys: keys, Email: playerEmailAuthH,
+		Redeem: util.NewWindowRateLimiter(20, time.Minute), MintLim: util.NewWindowRateLimiter(10, time.Minute)}
+	mux.Handle("/api/v1/auth/link", linkCodesH)
+	mux.Handle("/api/v1/auth/link-codes", linkCodesH)
+	mux.Handle("/api/v1/auth/link-codes/redeem", linkCodesH)
+
 	// IDUNA as SSO (S542-follow-on, founder real-time 2026-09-24: "instead of putting your
 	// password into page on wotan iduna needs to become the SSO") — the one hosted login page
 	// a caller site redirects to instead of rendering its own email/password form; its JS just
 	// calls the two endpoints above. redirect_uri is allowlisted, not open.
 	ssoAllowedHosts := strings.Split(getenv("SSO_ALLOWED_REDIRECT_HOSTS", "wotan.okemily.com,localhost,127.0.0.1"), ",")
+	// IDUNA's own login domain is always a valid return: the sign-in-code page (/api/v1/auth/link) lives there too.
+	ssoAllowedHosts = append(ssoAllowedHosts, "iam.okemily.com")
 	googleSSOEnabled := googleClientID != "" && os.Getenv("GOOGLE_CLIENT_SECRET") != ""
 	ssoLoginH := &handlers.SSOLoginHandler{
 		AllowedHosts:     ssoAllowedHosts,
@@ -1734,7 +1744,14 @@ func main() {
 
 	// IDUNA_CORS_ORIGINS: the page origins (besides IDUNA's own) allowed to read /api/, /health and /.well-known/ --
 	// a dev page on another port finding a local IDUNA. Unset: every response is unchanged. See middleware/cors.go.
-	handler := middleware.CORSAllowlist(middleware.ParseOrigins(os.Getenv("IDUNA_CORS_ORIGINS")))(mux)
+	// The itch.io origins are added unless IDUNA_CORS_ITCH=off: WOTAN's games run on itch.io in an iframe served from itch's own
+	// domain, and sign in with a copy-paste code (link_codes.go). Every IDUNA call a game makes carries its token as a Bearer header, and
+	// no credentials header is ever sent, so this lets those pages read answers to their own requests and nothing more.
+	corsOrigins := middleware.ParseOrigins(os.Getenv("IDUNA_CORS_ORIGINS"))
+	if os.Getenv("IDUNA_CORS_ITCH") != "off" {
+		corsOrigins = append(corsOrigins, middleware.ItchOrigins...)
+	}
+	handler := middleware.CORSAllowlist(corsOrigins)(mux)
 
 	// WOTAN_SITE_DIR: the WOTAN site on its own listener (WOTAN_ADDR, default 127.0.0.1:8090), with /api/ answered by
 	// this same mux -- what nginx does in production, so one program runs the arcade, sign-in, stats and matchmaking
