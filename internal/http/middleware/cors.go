@@ -23,7 +23,7 @@ import (
 
 // ItchOrigins are the origins itch.io serves an HTML5 game's iframe from (html-classic.itch.zone today; the older CDN host is still
 // used by some uploads). main.go adds them unless IDUNA_CORS_ITCH=off, so WOTAN's games can be published on itch.io (2026-12-15).
-var ItchOrigins = []string{"https://html-classic.itch.zone", "https://v6p9d9t4.ssl.hwcdn.net"}
+var ItchOrigins = []string{"https://html-classic.itch.zone", "https://html.itch.zone", "https://v6p9d9t4.ssl.hwcdn.net"}
 
 // ParseOrigins turns IDUNA_CORS_ORIGINS into the list CORSAllowlist takes: trimmed, lower-cased, no trailing slash,
 // empty entries dropped.
