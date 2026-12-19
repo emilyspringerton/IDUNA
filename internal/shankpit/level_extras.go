@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -77,24 +78,41 @@ func (s *LevelStore) SetLevelExtras(ctx context.Context, id int64, extra map[str
 	return nil
 }
 
-// MarshalJSON writes the export, then adds every extra field the computed export left absent or empty -- a level's own
-// NOCK-authored data always wins over a stored copy, an extra only fills a gap.
+// MarshalJSON writes the export in its struct order, then appends every extra field the export does not carry -- a
+// level's own NOCK-authored data always wins over a stored copy, an extra only fills a gap. The order matters: the
+// native client's loader (SHANKPIT level_boxes.h) finds a key by its first occurrence, so "name", "walls", ... must come
+// before any extra that nests the same key (a material's "name", the loft city's "walls").
 func (d ExportDoc) MarshalJSON() ([]byte, error) {
 	type plain ExportDoc
 	b, err := json.Marshal(plain(d))
 	if err != nil || len(d.Extra) == 0 {
 		return b, err
 	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(b, &m); err != nil {
+	var have map[string]json.RawMessage
+	if err := json.Unmarshal(b, &have); err != nil {
 		return nil, err
 	}
-	for k, v := range d.Extra {
-		if cur, ok := m[k]; !ok || emptyJSON(cur) {
-			m[k] = v
+	keys := make([]string, 0, len(d.Extra))
+	for k := range d.Extra {
+		if _, ok := have[k]; !ok {
+			keys = append(keys, k)
 		}
 	}
-	return json.Marshal(m)
+	if len(keys) == 0 {
+		return b, nil
+	}
+	sort.Strings(keys)
+	out := bytes.NewBuffer(make([]byte, 0, len(b)+256))
+	out.Write(b[:len(b)-1]) // drop the closing brace
+	for _, k := range keys {
+		kb, _ := json.Marshal(k)
+		out.WriteByte(',')
+		out.Write(kb)
+		out.WriteByte(':')
+		out.Write(d.Extra[k])
+	}
+	out.WriteByte('}')
+	return out.Bytes(), nil
 }
 
 func emptyJSON(v json.RawMessage) bool {

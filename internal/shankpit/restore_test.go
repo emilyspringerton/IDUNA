@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,15 @@ func levelByName(t *testing.T, s *shankpit.LevelStore, name string) *shankpit.Le
 		t.Fatal(err)
 	}
 	return l
+}
+
+func mustExport(t *testing.T, s *shankpit.LevelStore, id int64) *shankpit.ExportDoc {
+	t.Helper()
+	doc, err := s.Export(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
 }
 
 func exportMap(t *testing.T, s *shankpit.LevelStore, id int64) map[string]json.RawMessage {
@@ -131,6 +141,17 @@ func TestRestoreEmbeddedBundle(t *testing.T) {
 	_ = json.Unmarshal(got["horse_spawns"], &hs)
 	if len(hs) != 6 {
 		t.Errorf("nextown_ZOMBIES exports %d horse spawns, want 6", len(hs))
+	}
+	// the client finds a key by its first occurrence: the level's own fields come before any extra
+	raw, _ := json.Marshal(mustExport(t, s, zn.ID))
+	if i, j := strings.Index(string(raw), `"name"`), strings.Index(string(raw), `"loft_city"`); i < 0 || j < 0 || i > j {
+		t.Errorf("the export must start with the level's own fields (name at %d, loft_city at %d)", i, j)
+	}
+	if p := os.Getenv("SHANKPIT_EXPORT_DUMP"); p != "" { // feed the real client parser (SHANKPIT level_boxes.h)
+		_ = os.WriteFile(p, raw, 0o644)
+	}
+	if !strings.HasPrefix(string(raw), `{"version":1,"name":"nextown_ZOMBIES"`) {
+		t.Errorf("export starts %.60s", raw)
 	}
 	var walls []json.RawMessage
 	_ = json.Unmarshal(got["walls"], &walls)
