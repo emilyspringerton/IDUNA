@@ -17,11 +17,13 @@ import (
 
 	"iduna/internal/nock"
 	"iduna/internal/shankpit"
+	"iduna/internal/userlog"
 )
 
 // ShankpitLevelsHandler serves every /admin/nock/api/shankpit-levels... route.
 type ShankpitLevelsHandler struct {
-	Store *shankpit.LevelStore
+	Store    *shankpit.LevelStore
+	EventLog userlog.EventLog // nil = no unified-log events (restore)
 }
 
 func (h *ShankpitLevelsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +44,8 @@ func (h *ShankpitLevelsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		h.list(w, r)
 	case len(parts) == 0 && r.Method == http.MethodPost:
 		h.create(w, r)
+	case len(parts) == 1 && parts[0] == "restore" && r.Method == http.MethodPost:
+		h.restore(w, r)
 	case len(parts) == 1 && parts[0] == "import-gltf" && r.Method == http.MethodPost:
 		h.importGLTF(w, r)
 	case len(parts) == 1 && r.Method == http.MethodGet:

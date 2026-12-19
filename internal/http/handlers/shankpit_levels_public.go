@@ -23,8 +23,10 @@ import (
 	"strings"
 	"time"
 
+	authjwt "iduna/internal/auth/jwt"
 	"iduna/internal/http/middleware"
 	"iduna/internal/shankpit"
+	"iduna/internal/userlog"
 )
 
 // ShankpitLevelsPublicHandler serves every /api/v1/shankpit-levels... GET route -- list and
@@ -33,9 +35,21 @@ type ShankpitLevelsPublicHandler struct {
 	Store *shankpit.LevelStore
 	// SnapshotLimiter rate-limits POST .../snapshots per client IP; nil disables the limit (tests).
 	SnapshotLimiter *middleware.IPRateLimiter
+	// Keys verify the player token of POST .../saves (shankpit_levels_restore.go); nil refuses every save.
+	Keys *authjwt.Keys
+	// EventLog receives iduna:nock.level.saved; nil = none.
+	EventLog userlog.EventLog
 }
 
 func (h *ShankpitLevelsPublicHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.URL.Path == "/api/v1/shankpit-levels/saves" {
+		h.save(w, r)
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/api/v1/shankpit-levels/restore-status" {
+		h.restoreStatus(w, r)
+		return
+	}
 	if r.Method == http.MethodPost && r.URL.Path == "/api/v1/shankpit-levels/snapshots" {
 		h.snapshot(w, r)
 		return

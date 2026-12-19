@@ -886,12 +886,12 @@ func main() {
 	// time the same real way it already resolves a level-referencing one.
 	shankpitWidgetStore := &shankpit.WidgetStore{DB: db}
 	shankpitLevelStore := &shankpit.LevelStore{DB: db, Materials: shankpitMaterialStore, Widgets: shankpitWidgetStore}
-	shankpitLevelsH := &handlers.ShankpitLevelsHandler{Store: shankpitLevelStore}
+	shankpitLevelsH := &handlers.ShankpitLevelsHandler{Store: shankpitLevelStore} // EventLog set once unifiedLog exists
 	shankpitLevelsProtected := middleware.RequireCookieAuth(keys, iamStore, "/admin/login", handlers.AdminSessionTTL)(middleware.RequirePermission("iduna.admin")(shankpitLevelsH))
 	mux.Handle("/admin/nock/api/shankpit-levels", shankpitLevelsProtected)
 	mux.Handle("/admin/nock/api/shankpit-levels/", shankpitLevelsProtected)
 
-	shankpitLevelsPublicH := &handlers.ShankpitLevelsPublicHandler{Store: shankpitLevelStore, SnapshotLimiter: middleware.NewIPRateLimiter(12)}
+	shankpitLevelsPublicH := &handlers.ShankpitLevelsPublicHandler{Store: shankpitLevelStore, SnapshotLimiter: middleware.NewIPRateLimiter(12), Keys: keys}
 	mux.Handle("/api/v1/shankpit-levels", shankpitLevelsPublicH)
 	mux.Handle("/api/v1/shankpit-levels/", shankpitLevelsPublicH)
 	// Live map-editing rooms shared by NOCK and the native SHANKPIT client (kanban #518-#520).
@@ -1221,6 +1221,19 @@ func main() {
 		log.Fatalf("unified event log: %v", err)
 	}
 	defer unifiedLog.Close()
+	shankpitLevelsH.EventLog = unifiedLog
+	shankpitLevelsPublicH.EventLog = unifiedLog
+	// BIG_O quest 35 "Bring the Maps Home": re-import every SHANKPIT level the registry lost (baked + checked-in copies,
+	// internal/shankpit/restore_bundle.json) once per bundle. Never overwrites a level by name. SHANKPIT_REGISTRY_RESTORE=off
+	// skips it.
+	if os.Getenv("SHANKPIT_REGISTRY_RESTORE") != "off" {
+		if rep, ran, rerr := shankpitLevelStore.RestoreEmbeddedOnce(context.Background(), time.Now()); rerr != nil {
+			log.Printf("shankpit: registry restore failed: %v", rerr)
+		} else if ran {
+			log.Printf("shankpit: registry restored: %d created, %d already there, %d failed, flags %v", len(rep.Created), len(rep.Skipped), len(rep.Failed), rep.Flags)
+			handlers.EmitRegistryRestored(context.Background(), unifiedLog, "iduna:boot", rep)
+		}
+	}
 	logsH := &handlers.LogsHandler{Store: unifiedLog, HECToken: getenv("IDUNA_HEC_TOKEN", "")}
 	handlers.RegisterLogsRoutes(mux, logsH, keys)
 

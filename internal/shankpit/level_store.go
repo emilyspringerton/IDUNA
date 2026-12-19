@@ -624,6 +624,9 @@ type ExportDoc struct {
 	// round-trip to a separate materials endpoint just to render a level). See
 	// materialsForExport's own doc comment for exactly what "TextureURL" means here.
 	Materials []MaterialExport `json:"materials,omitempty"`
+	// Extra -- export fields the row does not model (shankpit_level_extras, level_extras.go), written out by
+	// MarshalJSON only where the computed export left a gap.
+	Extra map[string]json.RawMessage `json:"-"`
 }
 
 // MaterialExport is the real, native-loader-facing shape of a material -- narrower than Material
@@ -1317,7 +1320,21 @@ func (s *LevelStore) CloneLevel(ctx context.Context, id int64, newName string) (
 	if err != nil {
 		return nil, err
 	}
-	return s.CreateLevel(ctx, newName, src.Width, src.Height, src.Depth, src.GroundPlaneEnabled, src.GroundPlaneSquares, src.Walls, src.Objects, src.Spawners, src.Doors, src.NavNodes, src.Characters, src.LevelExits, src.NextLevelID)
+	lvl, err := s.CreateLevel(ctx, newName, src.Width, src.Height, src.Depth, src.GroundPlaneEnabled, src.GroundPlaneSquares, src.Walls, src.Objects, src.Spawners, src.Doors, src.NavNodes, src.Characters, src.LevelExits, src.NextLevelID)
+	if err != nil {
+		return nil, err
+	}
+	// the clone keeps the fields the row does not model (level_extras.go), not who saved the original
+	extra, _, err := s.LevelExtras(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(extra) > 0 {
+		if err := s.SetLevelExtras(ctx, lvl.ID, extra, ""); err != nil {
+			return nil, err
+		}
+	}
+	return lvl, nil
 }
 
 // DeleteLevel permanently removes a level row.
@@ -1329,7 +1346,7 @@ func (s *LevelStore) DeleteLevel(ctx context.Context, id int64) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("shankpit: level %d not found", id)
 	}
-	return nil
+	return s.SetLevelExtras(ctx, id, nil, "")
 }
 
 // rotateY90 rotates a wall's own (x,z) center and (sx,sz) extents by a 0/90/180/270-degree
@@ -1574,7 +1591,14 @@ func (s *LevelStore) ExportLevel(ctx context.Context, lvl *Level) (*ExportDoc, e
 	if len(doorExports) > MaxDoors {
 		return nil, fmt.Errorf("shankpit: composed level %d has too many doors after flattening objects (%d, max %d)", id, len(doorExports), MaxDoors)
 	}
+	var extra map[string]json.RawMessage
+	if id > 0 {
+		if extra, _, err = s.LevelExtras(ctx, id); err != nil {
+			return nil, err
+		}
+	}
 	return &ExportDoc{
+		Extra:   extra,
 		Version: 1, Name: lvl.Name, Width: lvl.Width, Height: lvl.Height, Depth: lvl.Depth,
 		GroundPlaneEnabled: lvl.GroundPlaneEnabled, GroundPlaneSquares: lvl.GroundPlaneSquares, Enclosed: lvl.Enclosed, FloorTint: lvl.FloorTint,
 		BrickDamage: lvl.BrickDamage, Walls: walls, Spawners: lvl.Spawners, BuggySpawns: buggySpawns, HorseSpawns: horseSpawns, VehicleSpawns: vehicleSpawns, LabStations: labStationsForExport(walls), Doors: doorExports,
