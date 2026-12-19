@@ -204,3 +204,25 @@ func TestLevelExtrasRoundTrip(t *testing.T) {
 		t.Error("deleting a level deletes its extras")
 	}
 }
+
+// An extra fills a key the export carries empty, in place (the client reads a key's first occurrence), and is
+// appended only when the export lacks the key; a non-empty export value always wins.
+func TestExportExtrasFillInPlace(t *testing.T) {
+	d := shankpit.ExportDoc{Version: 1, Name: "x", Extra: map[string]json.RawMessage{
+		"characters": json.RawMessage(`[{"name":"c"}]`), "name": json.RawMessage(`"shadow"`), "zz_extra": json.RawMessage(`1`)}}
+	b, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if strings.Count(s, `"characters"`) > 1 || strings.Contains(s, "shadow") || !strings.Contains(s, `"name":"x"`) {
+		t.Errorf("duplicate or overwritten keys: %s", s)
+	}
+	if !strings.HasSuffix(s, `"zz_extra":1}`) || !strings.HasPrefix(s, `{"version":1,"name":"x"`) {
+		t.Errorf("order: %s", s)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil || string(m["characters"]) != `[{"name":"c"}]` {
+		t.Errorf("characters not filled: %s (%v)", m["characters"], err)
+	}
+}

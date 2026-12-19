@@ -88,28 +88,50 @@ func (d ExportDoc) MarshalJSON() ([]byte, error) {
 	if err != nil || len(d.Extra) == 0 {
 		return b, err
 	}
-	var have map[string]json.RawMessage
-	if err := json.Unmarshal(b, &have); err != nil {
+	// walk the export's own keys in order: an empty one an extra can fill is filled in place
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if _, err := dec.Token(); err != nil {
 		return nil, err
+	}
+	out := bytes.NewBuffer(make([]byte, 0, len(b)+256))
+	out.WriteByte('{')
+	seen := map[string]bool{}
+	first := true
+	put := func(k string, v []byte) {
+		if !first {
+			out.WriteByte(',')
+		}
+		first = false
+		kb, _ := json.Marshal(k)
+		out.Write(kb)
+		out.WriteByte(':')
+		out.Write(v)
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		k, _ := tok.(string)
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, err
+		}
+		seen[k] = true
+		if x, ok := d.Extra[k]; ok && emptyJSON(v) && !emptyJSON(x) {
+			v = x
+		}
+		put(k, v)
 	}
 	keys := make([]string, 0, len(d.Extra))
 	for k := range d.Extra {
-		if _, ok := have[k]; !ok {
+		if !seen[k] {
 			keys = append(keys, k)
 		}
 	}
-	if len(keys) == 0 {
-		return b, nil
-	}
 	sort.Strings(keys)
-	out := bytes.NewBuffer(make([]byte, 0, len(b)+256))
-	out.Write(b[:len(b)-1]) // drop the closing brace
 	for _, k := range keys {
-		kb, _ := json.Marshal(k)
-		out.WriteByte(',')
-		out.Write(kb)
-		out.WriteByte(':')
-		out.Write(d.Extra[k])
+		put(k, d.Extra[k])
 	}
 	out.WriteByte('}')
 	return out.Bytes(), nil
